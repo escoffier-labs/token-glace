@@ -1,0 +1,13 @@
+[
+  ["rg foo src | sort | uniq -c"],
+  ["rg foo src | sort || true"],
+  ["echo \"escaped \\\" || still inside\""],
+  ["echo \\|\\| escaped or"],
+  ["echo \\&\\& escaped and"],
+  ["cmd1 | cmd2 && cmd3"],
+  ["echo trailing\\"],
+  ["echo \"\\\\\" && b"],
+  ["echo a\\\\; echo b"],
+  ["echo 'a\\' && b"],
+  ["echo \\|| b"]
+]

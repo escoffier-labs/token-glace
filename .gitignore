@@ -10,3 +10,5 @@ test/**/*.d.ts
 .brigade/
 .graphtrail/
 .codex/
+.ports/
+blood/pkg/.blood/

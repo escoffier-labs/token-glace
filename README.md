@@ -114,6 +114,7 @@ Token Glace is a fork of [vincentkoc/tokenjuice](https://github.com/vincentkoc/t
 - uses a neutral, non-instructional compaction footer and host guidance
 - ships a non-mutating Claude Code `PostToolUse` adapter with a 16384-character size gate, with [PreToolUse wrapping opt-in](docs/claude-code-integration.md)
 - keeps Vincent Koc's copyright and the full MIT notice in [LICENSE](LICENSE)
+- includes an additive, behavior-checked [Blood port pilot](docs/blood-port-pilot.md) for a 6-function pure `src/core/` slice (TypeScript remains the runtime source of truth)
 
 Contributions are welcome here. Improvements that are not fork-specific can also go upstream. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 

@@ -1,0 +1,58 @@
+priv fn js_ws_len(text: str, i: u64, n: u64) -> u64 {
+    let b0: u8 = text.byte(i)
+    if b0 == 32 || (b0 >= 9 && b0 <= 13) {
+        return 1
+    }
+    if b0 == 194 && (i + 1) < n && text.byte(i + 1) == 160 {
+        return 2
+    }
+    if (i + 2) < n {
+        let b1: u8 = text.byte(i + 1)
+        let b2: u8 = text.byte(i + 2)
+        if b0 == 225 && b1 == 154 && b2 == 128 {
+            return 3
+        }
+        if b0 == 226 && b1 == 128 && ((b2 >= 128 && b2 <= 138) || b2 == 168 || b2 == 169 || b2 == 175) {
+            return 3
+        }
+        if b0 == 226 && b1 == 129 && b2 == 159 {
+            return 3
+        }
+        if b0 == 227 && b1 == 128 && b2 == 128 {
+            return 3
+        }
+        if b0 == 239 && b1 == 187 && b2 == 191 {
+            return 3
+        }
+    }
+    return 0
+}
+
+pub fn port(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let has_output: bool = false
+    let pending_space: bool = false
+    let i: u64 = 0
+    while i < n {
+        let wlen: u64 = js_ws_len(text, i, n)
+        if wlen > 0 {
+            if has_output {
+                pending_space = true
+            }
+            i += wlen
+        } else {
+            let start: u64 = i
+            while i < n && js_ws_len(text, i, n) == 0 {
+                i += 1
+            }
+            if pending_space {
+                out.push(" ")
+                pending_space = false
+            }
+            out.push(text[start..i])
+            has_output = true
+        }
+    }
+    return out
+}

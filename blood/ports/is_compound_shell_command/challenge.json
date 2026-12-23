@@ -1,0 +1,14 @@
+[
+  ["echo \"escaped \\\" && still inside\""],
+  ["echo 'quote' && git diff"],
+  ["rg \"foo|bar\" src/core"],
+  ["echo \\| escaped pipe"],
+  ["echo \\&\\& escaped and"],
+  ["echo trailing\\"],
+  ["printf 'line1\\nline2'"],
+  ["cmd1 & cmd2"],
+  ["echo \"\\\\\" && b"],
+  ["echo a\\\\; echo b"],
+  ["echo 'a\\' && b"],
+  ["echo \\|| b"]
+]

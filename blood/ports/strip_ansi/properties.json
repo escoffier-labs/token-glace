@@ -1,0 +1,4 @@
+{
+  "never longer than input": "len(result) <= len(a0)",
+  "empty input stays empty": "len(a0) > 0 or result == ''"
+}
