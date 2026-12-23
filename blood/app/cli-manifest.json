@@ -32,6 +32,9 @@
       "args": ["footer", "0", "0"]
     },
     {
+      "args": ["footer", "+100", "50"]
+    },
+    {
       "args": ["footer", "not-a-number", "10"]
     },
     {

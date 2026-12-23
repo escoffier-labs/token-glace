@@ -15,7 +15,7 @@ async function readStdin() {
 }
 
 function parseStrictInt(raw) {
-  if (!/^-?\d+$/.test(raw)) {
+  if (!/^[+-]?\d+$/.test(raw)) {
     return null;
   }
   const value = Number(raw);

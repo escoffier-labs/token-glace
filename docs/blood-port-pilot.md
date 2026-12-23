@@ -69,7 +69,7 @@ blood/
 │   └── is_valid_artifact_id/
 └── app/
     ├── ts-driver.mjs          # Reference Node CLI importing Token Glace's dist/core/*.js
-    └── cli-manifest.json      # 20-case blood-anything app record / app gate matrix
+    └── cli-manifest.json      # 21-case blood-anything app record / app gate matrix
 ```
 
 ## Verification Evidence
@@ -98,9 +98,9 @@ Total: **1,256/1,256** gate calls matched, **97/97** recorded+challenge calls ma
 
 ### CLI Application Gate (`blood-anything app record` / `app gate`)
 
-`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 20 fixture cases (all 6 subcommands, stdin & argv modes, ANSI CSI/OSC/incomplete sequences, Unicode whitespace, quoted/escaped shell commands, valid/invalid artifact IDs, and exit-code-2 argument/usage errors):
+`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 21 fixture cases (all 6 subcommands, stdin & argv modes, ANSI CSI/OSC/incomplete sequences, Unicode whitespace, quoted/escaped shell commands, valid/invalid artifact IDs, signed integer parsing, and exit-code-2 argument/usage errors):
 
-- Result: **PASS 20/20 matched (`first_mismatch: null`)**
+- Result: **PASS 21/21 matched (`first_mismatch: null`)**
 
 ## Limitations, Sampled vs. Unsampled Coverage, and Residuals
 
