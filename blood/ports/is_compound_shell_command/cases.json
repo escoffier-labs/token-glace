@@ -1,0 +1,13 @@
+[
+  [""],
+  ["git status"],
+  ["pnpm test && pnpm build"],
+  ["pnpm test || echo failed"],
+  ["git log | head -n 20"],
+  ["echo a; echo b"],
+  ["echo a\necho b"],
+  ["echo 'a && b | c; d'"],
+  ["echo \"a || b; c\""],
+  ["echo a\\; echo b"],
+  ["echo a &"]
+]

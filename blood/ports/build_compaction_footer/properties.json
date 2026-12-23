@@ -1,0 +1,4 @@
+{
+  "starts with tokenjuice prefix": "'[tokenjuice] Output compacted to save tokens (' in result",
+  "ends with omitted suffix": "' characters omitted).' in result"
+}

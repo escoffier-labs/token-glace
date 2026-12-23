@@ -1,0 +1,163 @@
+priv fn strip_osc(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 93 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) != 7 && text.byte(j) != 27 {
+                j += 1
+            }
+            if j < n && text.byte(j) == 7 {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                i = j + 1
+                seg_start = i
+                continue
+            }
+            if (j + 1) < n && text.byte(j) == 27 && text.byte(j + 1) == 92 {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                i = j + 2
+                seg_start = i
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_csi(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 91 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) >= 48 && text.byte(j) <= 63 {
+                j += 1
+            }
+            while j < n && text.byte(j) >= 32 && text.byte(j) <= 47 {
+                j += 1
+            }
+            if j < n && text.byte(j) >= 64 && text.byte(j) <= 126 {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                i = j + 1
+                seg_start = i
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_osc_incomplete(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 93 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) != 7 && text.byte(j) != 27 {
+                j += 1
+            }
+            if j == n {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                seg_start = n
+                i = n
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_csi_incomplete(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 91 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) >= 48 && text.byte(j) <= 63 {
+                j += 1
+            }
+            while j < n && text.byte(j) >= 32 && text.byte(j) <= 47 {
+                j += 1
+            }
+            if j == n {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                seg_start = n
+                i = n
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_single_and_esc(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 {
+            if seg_start < i {
+                out.push(text[seg_start..i])
+            }
+            if (i + 1) < n {
+                let next: u8 = text.byte(i + 1)
+                if next >= 64 && next <= 95 {
+                    i += 2
+                    seg_start = i
+                    continue
+                }
+            }
+            i += 1
+            seg_start = i
+            continue
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+pub fn port(text: str) -> str {
+    let s1 = strip_osc(text)
+    let s2 = strip_csi(s1)
+    let s3 = strip_osc_incomplete(s2)
+    let s4 = strip_csi_incomplete(s3)
+    return strip_single_and_esc(s4)
+}

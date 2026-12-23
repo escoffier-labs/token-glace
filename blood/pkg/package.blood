@@ -1,0 +1,5 @@
+Package {
+    name: "token_glace_core"
+    version: "0.1.0"
+    entry: "token_glace_core.main"
+}

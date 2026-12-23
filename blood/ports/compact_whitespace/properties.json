@@ -1,0 +1,5 @@
+{
+  "no double spaces": "'  ' not in result",
+  "no newlines": "'\\n' not in result",
+  "never longer than input": "len(result) <= len(a0)"
+}

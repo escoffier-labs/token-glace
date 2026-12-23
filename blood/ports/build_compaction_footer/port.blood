@@ -1,0 +1,4 @@
+pub fn port(raw_chars: i64, reduced_chars: i64) -> str {
+    let omitted: i64 = if raw_chars > reduced_chars { raw_chars - reduced_chars } else { 0 }
+    return "[tokenjuice] Output compacted to save tokens (${omitted} of ${raw_chars} characters omitted)."
+}

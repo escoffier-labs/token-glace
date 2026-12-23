@@ -1,0 +1,131 @@
+namespace token_glace_core
+
+priv fn read_stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    return buf.to_str()?
+}
+
+priv fn format_bool(v: bool) -> str {
+    return if v { "true\n" } else { "false\n" }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("usage: token_glace_core <strip-ansi|compact-ws|footer|is-compound|has-sequential|is-artifact-id> [args...]")
+        return 2
+    }
+
+    let cmd = args[0].clone()
+    if cmd == "strip-ansi" {
+        let input = read_stdin_text() catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("error: failed to read stdin")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("error: invalid utf-8 on stdin")
+                return 1
+            }
+        }
+        std.sys.Stdio.write_out(strip_ansi(input))?
+        return 0
+    }
+
+    if cmd == "compact-ws" {
+        let input = read_stdin_text() catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("error: failed to read stdin")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("error: invalid utf-8 on stdin")
+                return 1
+            }
+        }
+        let compacted = compact_whitespace(input)
+        std.sys.Stdio.write_out("${compacted}\n")?
+        return 0
+    }
+
+    if cmd == "footer" {
+        if args.len() < 3 {
+            std.sys.Stdio.eprintln("usage: token_glace_core footer <rawChars> <reducedChars>")
+            return 2
+        }
+        let raw_chars = std.num.parse_i64(args[1]) catch {
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("error: invalid integer argument")
+                return 2
+            }
+            std.Overflow { .. } => {
+                std.sys.Stdio.eprintln("error: integer overflow")
+                return 2
+            }
+        }
+        let reduced_chars = std.num.parse_i64(args[2]) catch {
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("error: invalid integer argument")
+                return 2
+            }
+            std.Overflow { .. } => {
+                std.sys.Stdio.eprintln("error: integer overflow")
+                return 2
+            }
+        }
+        let line = build_compaction_footer(raw_chars, reduced_chars)
+        std.sys.Stdio.write_out("${line}\n")?
+        return 0
+    }
+
+    if cmd == "is-compound" {
+        let target: str = if args.len() > 1 {
+            args[1].clone()
+        } else {
+            read_stdin_text() catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("error: failed to read stdin")
+                    return 1
+                }
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("error: invalid utf-8 on stdin")
+                    return 1
+                }
+            }
+        }
+        std.sys.Stdio.write_out(format_bool(is_compound_shell_command(target)))?
+        return 0
+    }
+
+    if cmd == "has-sequential" {
+        let target: str = if args.len() > 1 {
+            args[1].clone()
+        } else {
+            read_stdin_text() catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("error: failed to read stdin")
+                    return 1
+                }
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("error: invalid utf-8 on stdin")
+                    return 1
+                }
+            }
+        }
+        std.sys.Stdio.write_out(format_bool(has_sequential_shell_commands(target)))?
+        return 0
+    }
+
+    if cmd == "is-artifact-id" {
+        if args.len() < 2 {
+            std.sys.Stdio.eprintln("usage: token_glace_core is-artifact-id <id>")
+            return 2
+        }
+        std.sys.Stdio.write_out(format_bool(is_valid_artifact_id(args[1])))?
+        return 0
+    }
+
+    std.sys.Stdio.eprintln("error: unknown subcommand: ${cmd}")
+    return 2
+}

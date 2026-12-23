@@ -1,0 +1,72 @@
+{
+  "kind": "cli",
+  "command": ["node", "ts-driver.mjs"],
+  "cases": [
+    {
+      "args": ["strip-ansi"],
+      "stdin": "\u001b[31mFAIL\u001b[0m test/core/text.test.ts\n\u001b]0;pnpm test\u0007\u001b[32m✓\u001b[0m café 🚀\n"
+    },
+    {
+      "args": ["strip-ansi"],
+      "stdin": "prefix\u001b[38;5;196\u001b]0;unterminated"
+    },
+    {
+      "args": ["strip-ansi"],
+      "stdin": "plain output without escape codes\n"
+    },
+    {
+      "args": ["compact-ws"],
+      "stdin": "  hello \t\n  world \u00a0\u3000 done  \r\n"
+    },
+    {
+      "args": ["compact-ws"],
+      "stdin": "   \t\r\n  "
+    },
+    {
+      "args": ["footer", "16384", "512"]
+    },
+    {
+      "args": ["footer", "100", "250"]
+    },
+    {
+      "args": ["footer", "0", "0"]
+    },
+    {
+      "args": ["footer", "not-a-number", "10"]
+    },
+    {
+      "args": ["is-compound", "git status"]
+    },
+    {
+      "args": ["is-compound", "git log | head -n 20"]
+    },
+    {
+      "args": ["is-compound", "echo 'a && b | c; d'"]
+    },
+    {
+      "args": ["is-compound"],
+      "stdin": "echo first\necho second"
+    },
+    {
+      "args": ["has-sequential", "git log | head -n 20"]
+    },
+    {
+      "args": ["has-sequential", "pnpm test && pnpm build"]
+    },
+    {
+      "args": ["has-sequential", "echo \"a || b; c\""]
+    },
+    {
+      "args": ["is-artifact-id", "tj_0123456789af"]
+    },
+    {
+      "args": ["is-artifact-id", "TJ_ABCDEF-12345"]
+    },
+    {
+      "args": ["is-artifact-id", "../tj_0123456789"]
+    },
+    {
+      "args": ["unknown-cmd"]
+    }
+  ]
+}

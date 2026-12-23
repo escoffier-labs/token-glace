@@ -75,6 +75,7 @@
     "test": "pnpm generate:builtin-rules && vitest run",
     "typecheck": "pnpm generate:builtin-rules && tsc -p tsconfig.json --noEmit",
     "verify": "pnpm lint && pnpm lint:circular && pnpm typecheck && pnpm test",
+    "verify:blood": "node scripts/verify-blood-pilot.mjs",
     "verify:package": "pnpm build && pnpm contracts && pnpm release:artifacts && pnpm release:checksums && pnpm release:formula",
     "bench:quality": "node scripts/bench-quality.mjs"
   },

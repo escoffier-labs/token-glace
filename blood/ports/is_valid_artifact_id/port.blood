@@ -1,0 +1,23 @@
+priv fn is_artifact_hex_or_dash(b: u8) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70) || b == 45
+}
+
+pub fn port(id: str) -> bool {
+    if id.len() != 15 {
+        return false
+    }
+    let b0: u8 = id.byte(0)
+    let b1: u8 = id.byte(1)
+    let b2: u8 = id.byte(2)
+    if (b0 != 116 && b0 != 84) || (b1 != 106 && b1 != 74) || b2 != 95 {
+        return false
+    }
+    let i: u64 = 3
+    while i < 15 {
+        if !is_artifact_hex_or_dash(id.byte(i)) {
+            return false
+        }
+        i += 1
+    }
+    return true
+}

@@ -4,6 +4,7 @@
 
 ### Features
 
+- Add an additive, behavior-checked Blood `0.0.19` port pilot under `blood/` (`stripAnsi`, `buildCompactionFooter`, `compactWhitespace`, `isCompoundShellCommand`, `hasSequentialShellCommands`, and `isValidArtifactId`) with `blood-anything` differential/property/challenge/mutation/CLI-app verification (`pnpm verify:blood`) and documentation in `docs/blood-port-pilot.md`. TypeScript remains the CLI/runtime source of truth.
 - Make Claude Code's non-mutating PostToolUse hook the default while retaining explicit PreToolUse command wrapping behind `--pre-tool-use`.
 
 ### Fixes

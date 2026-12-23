@@ -1,0 +1,375 @@
+namespace token_glace_core
+
+priv fn strip_osc(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 93 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) != 7 && text.byte(j) != 27 {
+                j += 1
+            }
+            if j < n && text.byte(j) == 7 {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                i = j + 1
+                seg_start = i
+                continue
+            }
+            if (j + 1) < n && text.byte(j) == 27 && text.byte(j + 1) == 92 {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                i = j + 2
+                seg_start = i
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_csi(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 91 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) >= 48 && text.byte(j) <= 63 {
+                j += 1
+            }
+            while j < n && text.byte(j) >= 32 && text.byte(j) <= 47 {
+                j += 1
+            }
+            if j < n && text.byte(j) >= 64 && text.byte(j) <= 126 {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                i = j + 1
+                seg_start = i
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_osc_incomplete(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 93 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) != 7 && text.byte(j) != 27 {
+                j += 1
+            }
+            if j == n {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                seg_start = n
+                i = n
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_csi_incomplete(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 && (i + 1) < n && text.byte(i + 1) == 91 {
+            let j: u64 = i + 2
+            while j < n && text.byte(j) >= 48 && text.byte(j) <= 63 {
+                j += 1
+            }
+            while j < n && text.byte(j) >= 32 && text.byte(j) <= 47 {
+                j += 1
+            }
+            if j == n {
+                if seg_start < i {
+                    out.push(text[seg_start..i])
+                }
+                seg_start = n
+                i = n
+                continue
+            }
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+priv fn strip_single_and_esc(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 27 {
+            if seg_start < i {
+                out.push(text[seg_start..i])
+            }
+            if (i + 1) < n {
+                let next: u8 = text.byte(i + 1)
+                if next >= 64 && next <= 95 {
+                    i += 2
+                    seg_start = i
+                    continue
+                }
+            }
+            i += 1
+            seg_start = i
+            continue
+        }
+        i += 1
+    }
+    if seg_start < n {
+        out.push(text[seg_start..n])
+    }
+    return out
+}
+
+pub fn strip_ansi(text: str) -> str {
+    let s1 = strip_osc(text)
+    let s2 = strip_csi(s1)
+    let s3 = strip_osc_incomplete(s2)
+    let s4 = strip_csi_incomplete(s3)
+    return strip_single_and_esc(s4)
+}
+
+pub fn build_compaction_footer(raw_chars: i64, reduced_chars: i64) -> str {
+    let omitted: i64 = if raw_chars > reduced_chars { raw_chars - reduced_chars } else { 0 }
+    return "[tokenjuice] Output compacted to save tokens (${omitted} of ${raw_chars} characters omitted)."
+}
+
+priv fn js_ws_len(text: str, i: u64, n: u64) -> u64 {
+    let b0: u8 = text.byte(i)
+    if b0 == 32 || (b0 >= 9 && b0 <= 13) {
+        return 1
+    }
+    if b0 == 194 && (i + 1) < n && text.byte(i + 1) == 160 {
+        return 2
+    }
+    if (i + 2) < n {
+        let b1: u8 = text.byte(i + 1)
+        let b2: u8 = text.byte(i + 2)
+        if b0 == 225 && b1 == 154 && b2 == 128 {
+            return 3
+        }
+        if b0 == 226 && b1 == 128 && ((b2 >= 128 && b2 <= 138) || b2 == 168 || b2 == 169 || b2 == 175) {
+            return 3
+        }
+        if b0 == 226 && b1 == 129 && b2 == 159 {
+            return 3
+        }
+        if b0 == 227 && b1 == 128 && b2 == 128 {
+            return 3
+        }
+        if b0 == 239 && b1 == 187 && b2 == 191 {
+            return 3
+        }
+    }
+    return 0
+}
+
+pub fn compact_whitespace(text: str) -> str {
+    let n: u64 = text.len()
+    let out: str = ""
+    let has_output: bool = false
+    let pending_space: bool = false
+    let i: u64 = 0
+    while i < n {
+        let wlen: u64 = js_ws_len(text, i, n)
+        if wlen > 0 {
+            if has_output {
+                pending_space = true
+            }
+            i += wlen
+        } else {
+            let start: u64 = i
+            while i < n && js_ws_len(text, i, n) == 0 {
+                i += 1
+            }
+            if pending_space {
+                out.push(" ")
+                pending_space = false
+            }
+            out.push(text[start..i])
+            has_output = true
+        }
+    }
+    return out
+}
+
+pub fn is_compound_shell_command(command: str) -> bool {
+    let n: u64 = command.len()
+    let quote: u8 = 0
+    let escaping: bool = false
+    let i: u64 = 0
+    while i < n {
+        let b: u8 = command.byte(i)
+        if escaping {
+            escaping = false
+            i += 1
+            continue
+        }
+        if b == 92 {
+            escaping = true
+            i += 1
+            continue
+        }
+        if quote != 0 {
+            if b == quote {
+                quote = 0
+            }
+            i += 1
+            continue
+        }
+        if b == 39 || b == 34 {
+            quote = b
+            i += 1
+            continue
+        }
+        if b == 59 || b == 10 || b == 124 {
+            return true
+        }
+        if b == 38 && (i + 1) < n && command.byte(i + 1) == 38 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+pub fn has_sequential_shell_commands(command: str) -> bool {
+    let n: u64 = command.len()
+    let quote: u8 = 0
+    let escaping: bool = false
+    let i: u64 = 0
+    while i < n {
+        let b: u8 = command.byte(i)
+        if escaping {
+            escaping = false
+            i += 1
+            continue
+        }
+        if b == 92 {
+            escaping = true
+            i += 1
+            continue
+        }
+        if quote != 0 {
+            if b == quote {
+                quote = 0
+            }
+            i += 1
+            continue
+        }
+        if b == 39 || b == 34 {
+            quote = b
+            i += 1
+            continue
+        }
+        if b == 59 || b == 10 {
+            return true
+        }
+        if b == 38 && (i + 1) < n && command.byte(i + 1) == 38 {
+            return true
+        }
+        if b == 124 && (i + 1) < n && command.byte(i + 1) == 124 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+priv fn is_artifact_hex_or_dash(b: u8) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70) || b == 45
+}
+
+pub fn is_valid_artifact_id(id: str) -> bool {
+    if id.len() != 15 {
+        return false
+    }
+    let b0: u8 = id.byte(0)
+    let b1: u8 = id.byte(1)
+    let b2: u8 = id.byte(2)
+    if (b0 != 116 && b0 != 84) || (b1 != 106 && b1 != 74) || b2 != 95 {
+        return false
+    }
+    let i: u64 = 3
+    while i < 15 {
+        if !is_artifact_hex_or_dash(id.byte(i)) {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+test "strip_ansi removes CSI, OSC, incomplete, and stray ESC sequences" {
+    assert(strip_ansi("plain") == "plain")
+    assert(strip_ansi("\x1b[31mFAIL\x1b[0m ok") == "FAIL ok")
+    assert(strip_ansi("\x1b]0;title\x07body") == "body")
+    assert(strip_ansi("a\x1b[38;5;196") == "a")
+    assert(strip_ansi("a\x1b]0;unterminated") == "a")
+    assert(strip_ansi("x\x1bMy\x1b") == "xy")
+}
+
+test "build_compaction_footer clamps omitted count at zero" {
+    assert(build_compaction_footer(1000, 250) == "[tokenjuice] Output compacted to save tokens (750 of 1000 characters omitted).")
+    assert(build_compaction_footer(100, 250) == "[tokenjuice] Output compacted to save tokens (0 of 100 characters omitted).")
+    assert(build_compaction_footer(0, 0) == "[tokenjuice] Output compacted to save tokens (0 of 0 characters omitted).")
+}
+
+test "compact_whitespace collapses ASCII and Unicode whitespace" {
+    assert(compact_whitespace("  hello \t\n  world  ") == "hello world")
+    assert(compact_whitespace("   \r\n\t ") == "")
+    assert(compact_whitespace("a\u{00a0}\u{3000}b") == "a b")
+}
+
+test "shell operator classifiers respect quotes and escapes" {
+    assert(!is_compound_shell_command("git status"))
+    assert(is_compound_shell_command("git log | head -n 5"))
+    assert(!has_sequential_shell_commands("git log | head -n 5"))
+    assert(has_sequential_shell_commands("pnpm test && pnpm build"))
+    assert(!is_compound_shell_command("echo 'a && b | c; d'"))
+    assert(!has_sequential_shell_commands("echo \"a || b; c\""))
+    assert(!is_compound_shell_command("echo a\\; echo b"))
+}
+
+test "is_valid_artifact_id validates prefix, length, and hex/dash alphabet" {
+    assert(is_valid_artifact_id("tj_0123456789af"))
+    assert(is_valid_artifact_id("TJ_ABCDEF-12345"))
+    assert(!is_valid_artifact_id("tj_0123456789ag"))
+    assert(!is_valid_artifact_id("tj_0123456789a"))
+    assert(!is_valid_artifact_id("../tj_0123456789"))
+}

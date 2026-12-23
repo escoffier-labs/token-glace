@@ -1,0 +1,12 @@
+[
+  [""],
+  ["plain output"],
+  ["\u001b[31mFAIL\u001b[0m test/core/text.test.ts"],
+  ["\u001b]0;pnpm test\u0007PASS 12 tests"],
+  ["\u001b]8;;https://example.com\u001b\\link\u001b]8;;\u001b\\"],
+  ["prefix\u001b[38;5;196"],
+  ["prefix\u001b]0;unterminated"],
+  ["single\u001bMescape\u001b7keep"],
+  ["stray \u001b byte \u001b"],
+  ["\u001b[32m✓\u001b[0m café 🚀 \u001b[1;33mwarn\u001b[0m"]
+]

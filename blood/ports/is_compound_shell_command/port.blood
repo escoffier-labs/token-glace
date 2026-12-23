@@ -1,0 +1,39 @@
+pub fn port(command: str) -> bool {
+    let n: u64 = command.len()
+    let quote: u8 = 0
+    let escaping: bool = false
+    let i: u64 = 0
+    while i < n {
+        let b: u8 = command.byte(i)
+        if escaping {
+            escaping = false
+            i += 1
+            continue
+        }
+        if b == 92 {
+            escaping = true
+            i += 1
+            continue
+        }
+        if quote != 0 {
+            if b == quote {
+                quote = 0
+            }
+            i += 1
+            continue
+        }
+        if b == 39 || b == 34 {
+            quote = b
+            i += 1
+            continue
+        }
+        if b == 59 || b == 10 || b == 124 {
+            return true
+        }
+        if b == 38 && (i + 1) < n && command.byte(i + 1) == 38 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
