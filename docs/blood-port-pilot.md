@@ -69,7 +69,7 @@ blood/
 │   └── is_valid_artifact_id/
 └── app/
     ├── ts-driver.mjs          # Reference Node CLI importing Token Glace's dist/core/*.js
-    └── cli-manifest.json      # 21-case blood-anything app record / app gate matrix
+    └── cli-manifest.json      # 38-case blood-anything app record / app gate matrix
 ```
 
 ## Verification Evidence
@@ -85,30 +85,32 @@ blood/
 
 All 6 ports were bridged, recorded against the TypeScript/compiled original, property-frozen, gated on recorded + 100 fresh + 100 nearby inputs, challenged with adversarial cases, and mutation-tested:
 
-| Port | Original Target | Gate (`--seed 42 --count 100`) | Frozen Properties | Challenge | Mutation (`blood-anything mutate`) |
+| Port | Original Target | Gate (`--seed 42 --count 100`) | Frozen Properties | Challenge | Mutation (`blood-anything mutate`, advisory) |
 | --- | --- | --- | --- | --- | --- |
-| `strip_ansi` | `dist/core/text.js` `stripAnsi` | **PASS** 210/210 (10 rec, 100 fresh, 100 near) | 2/2 | **PASS** 18/18 (10 rec, 8 ch) | 2 detected, 1 survived, 5 inconclusive |
-| `build_compaction_footer` | `src/core/compaction-metadata.ts` `buildCompactionFooter` | **PASS** 207/207 (7 rec, 100 fresh, 100 near) | 2/2 | **PASS** 13/13 (7 rec, 6 ch) | 0 detected, 1 survived (`>` → `>=`, equivalent when equal) |
-| `compact_whitespace` | `dist/core/reduce-utils.js` `compactWhitespace` | **PASS** 206/206 (6 rec, 100 fresh, 100 near) | 3/3 | **PASS** 11/11 (6 rec, 5 ch) | 6 detected, 2 survived, 0 inconclusive |
-| `is_compound_shell_command` | `src/core/command-shell.ts` `isCompoundShellCommand` | **PASS** 211/211 (11 rec, 100 fresh, 100 near) | 1/1 | **PASS** 19/19 (11 rec, 8 ch) | 7 detected (5 rec, 2 add), 0 survived, 1 inconclusive |
-| `has_sequential_shell_commands` | `src/core/command-shell.ts` `hasSequentialShellCommands` | **PASS** 211/211 (11 rec, 100 fresh, 100 near) | 1/1 | **PASS** 18/18 (11 rec, 7 ch) | 7 detected (5 rec, 2 add), 0 survived, 1 inconclusive |
+| `strip_ansi` | `dist/core/text.js` `stripAnsi` | **PASS** 210/210 (10 rec, 100 fresh, 100 near) | 2/2 | **PASS** 25/25 (10 rec, 15 ch) | 2 detected, 1 survived, 5 inconclusive |
+| `build_compaction_footer` | `src/core/compaction-metadata.ts` `buildCompactionFooter` | **PASS** 207/207 (7 rec, 100 fresh, 100 near) | 2/2 | **PASS** 18/18 (7 rec, 11 ch) | 0 detected, 1 survived (`>` → `>=`, equivalent when equal) |
+| `compact_whitespace` | `dist/core/reduce-utils.js` `compactWhitespace` | **PASS** 206/206 (6 rec, 100 fresh, 100 near) | 3/3 | **PASS** 13/13 (6 rec, 7 ch) | 6 detected, 2 survived, 0 inconclusive |
+| `is_compound_shell_command` | `src/core/command-shell.ts` `isCompoundShellCommand` | **PASS** 211/211 (11 rec, 100 fresh, 100 near) | 1/1 | **PASS** 23/23 (11 rec, 12 ch) | 7 detected (5 rec, 2 add), 0 survived, 1 inconclusive |
+| `has_sequential_shell_commands` | `src/core/command-shell.ts` `hasSequentialShellCommands` | **PASS** 211/211 (11 rec, 100 fresh, 100 near) | 1/1 | **PASS** 22/22 (11 rec, 11 ch) | 7 detected (5 rec, 2 add), 0 survived, 1 inconclusive |
 | `is_valid_artifact_id` | `dist/core/artifacts.js` `isValidArtifactId` | **PASS** 211/211 (11 rec, 100 fresh, 100 near) | 1/1 | **PASS** 18/18 (11 rec, 7 ch) | 8 detected, 0 survived, 0 inconclusive |
 
-Total: **1,256/1,256** gate calls matched, **97/97** recorded+challenge calls matched, **10/10** properties frozen.
+Total: **1,256/1,256** gate calls matched, **119/119** recorded+challenge calls matched, **10/10** properties frozen. Note that `blood-anything mutate` is **advisory / non-gating**: it exits `0` even when surviving or inconclusive mutants remain.
 
 ### CLI Application Gate (`blood-anything app record` / `app gate`)
 
-`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 21 fixture cases (all 6 subcommands, stdin & argv modes, ANSI CSI/OSC/incomplete sequences, Unicode whitespace, quoted/escaped shell commands, valid/invalid artifact IDs, signed integer parsing, and exit-code-2 argument/usage errors):
+`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 38 fixture cases (all 6 subcommands, stdin & argv modes including `has-sequential` stdin, ANSI CSI/OSC-BEL/OSC-ST/incomplete/stray-ESC sequences, ASCII & Unicode `\s` whitespace, quoted & escaped shell commands, valid/invalid artifact IDs, signed/`-0`/`±MAX_SAFE_INTEGER`/out-of-range/overflow integer parsing, and exit-code-2 argument/usage errors):
 
-- Result: **PASS 21/21 matched (`first_mismatch: null`)**
+- Result: **PASS 38/38 matched (`first_mismatch: null`)**
+- Strict invalid-UTF-8 stdin parity check: **PASS** (both `blood/app/ts-driver.mjs` and compiled `token_glace_core` reject `[0xff, 0xfe]` with stderr `"error: invalid utf-8 on stdin\n"`, empty stdout, and exit code `1`)
 
 ## Limitations, Sampled vs. Unsampled Coverage, and Residuals
 
-- **Sampled vs. unsampled:** Differential gates check recorded fixtures, 100 seeded random inputs, 100 nearby mutations, and curated challenge cases per function. Passing gates provide empirical parity evidence on those samples, not a formal proof over all inputs.
-- **Scalar contract limitations:**
-  - `buildCompactionFooter` operates on `i64` in Blood vs. IEEE-754 `number` in JavaScript; inputs are expected to be non-negative character counts within JS `Number.MAX_SAFE_INTEGER` (and `raw_chars - reduced_chars` must not overflow `i64`).
-  - `stripAnsi` and `compactWhitespace` operate on UTF-8 `str` inputs; lone UTF-16 surrogates (which JavaScript strings can hold but valid UTF-8 cannot) are outside the UTF-8 contract.
-  - Modules with relative `.js` ESM imports (`src/core/text.ts`, `src/core/reduce-utils.ts`, `src/core/artifacts.ts`) are recorded against their compiled `dist/core/*.js` targets because `blood-anything`'s local dependency resolver checks for the imported `.js` path on disk.
+- **Sampled vs. unsampled:** Differential gates check recorded fixtures, 100 seeded random inputs, 100 nearby mutations, and curated challenge cases per function. Passing gates provide empirical parity evidence on those samples, not a formal proof over all inputs. `blood-anything challenge` wire encoding rejects NUL (`\u0000`) in strings and integers outside signed 32-bit; NUL-in-OSC is covered by `blood/pkg/core.blood` native unit tests, and `±MAX_SAFE_INTEGER` / `i64` overflow boundaries are covered by the CLI `app gate`.
+- **Scalar & CLI contract limitations:**
+  - `buildCompactionFooter` operates on `i64` in Blood vs. IEEE-754 `number` in JavaScript. Both `blood/pkg/main.blood` and `blood/app/ts-driver.mjs` enforce JS safe-integer bounds (`[-9007199254740991, 9007199254740991]`) and emit `"error: invalid integer argument\n"` (exit `2`) on malformed or out-of-range/overflow inputs, which also prevents `i64` subtraction overflow in `build_compaction_footer`.
+  - `stripAnsi` and `compactWhitespace` operate on valid UTF-8 `str` inputs; lone UTF-16 surrogates (which JavaScript strings can hold but valid UTF-8 cannot) are outside the UTF-8 contract.
+  - **Strict UTF-8 stdin contract:** Both `blood/pkg/main.blood` and `blood/app/ts-driver.mjs` enforce fatal UTF-8 decoding on stdin (`"error: invalid utf-8 on stdin\n"`, exit `1`). Token Glace's TypeScript runtime (`Buffer.toString("utf8")`) instead performs lossy U+FFFD replacement on raw invalid UTF-8 bytes from noisy terminal output; any future runtime cutover for `stripAnsi` must handle invalid UTF-8 bytes explicitly.
+  - Modules with relative `.js` ESM imports (`src/core/text.ts`, `src/core/reduce-utils.ts`, `src/core/artifacts.ts`) are recorded against their compiled `dist/core/*.js` targets because `blood-anything`'s local dependency resolver checks for the imported `.js` path on disk. `scripts/verify-blood-pilot.mjs` verifies that all 5 required `dist/core/*.js` files exist and are at least as new as their `src/core/*.ts` sources, and asserts zero drift between `blood/pkg/core.blood` and `blood/ports/*/port.blood`.
 - **Unsupported / deferred functions left in TypeScript:**
   - `countTextChars` and `countTerminalCells` (`src/core/text.ts`) depend on `Intl.Segmenter` UAX #29 grapheme cluster segmentation and Unicode East Asian Width / Emoji tables.
   - `reduceExecutionWithRules`, `resolveRuleMatch`, `classifyExecution`, `tokenizeCommand`, `splitTopLevelCommandChain`, and `normalizeLines` take or return structured objects/arrays (`outside_contract` for scalar `blood-anything` function gates).

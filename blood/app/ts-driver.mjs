@@ -6,12 +6,19 @@ import { buildCompactionFooter } from "../../dist/core/compaction-metadata.js";
 import { compactWhitespace } from "../../dist/core/reduce-utils.js";
 import { stripAnsi } from "../../dist/core/text.js";
 
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
 async function readStdin() {
   const chunks = [];
   for await (const chunk of process.stdin) {
     chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  try {
+    return utf8Decoder.decode(Buffer.concat(chunks));
+  } catch {
+    process.stderr.write("error: invalid utf-8 on stdin\n");
+    process.exit(1);
+  }
 }
 
 function parseStrictInt(raw) {

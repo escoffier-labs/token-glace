@@ -339,21 +339,29 @@ test "strip_ansi removes CSI, OSC, incomplete, and stray ESC sequences" {
     assert(strip_ansi("plain") == "plain")
     assert(strip_ansi("\x1b[31mFAIL\x1b[0m ok") == "FAIL ok")
     assert(strip_ansi("\x1b]0;title\x07body") == "body")
+    assert(strip_ansi("\x1b]0;title\x1b\\body") == "body")
+    assert(strip_ansi("\x1b]0;a\x00b\x07ok") == "ok")
+    assert(strip_ansi("\x1b]a\x1b\x1b\\end") == "aend")
     assert(strip_ansi("a\x1b[38;5;196") == "a")
     assert(strip_ansi("a\x1b]0;unterminated") == "a")
     assert(strip_ansi("x\x1bMy\x1b") == "xy")
+    assert(strip_ansi("\x1bé") == "é")
 }
 
 test "build_compaction_footer clamps omitted count at zero" {
     assert(build_compaction_footer(1000, 250) == "[tokenjuice] Output compacted to save tokens (750 of 1000 characters omitted).")
     assert(build_compaction_footer(100, 250) == "[tokenjuice] Output compacted to save tokens (0 of 100 characters omitted).")
     assert(build_compaction_footer(0, 0) == "[tokenjuice] Output compacted to save tokens (0 of 0 characters omitted).")
+    assert(build_compaction_footer(-10, -20) == "[tokenjuice] Output compacted to save tokens (10 of -10 characters omitted).")
+    assert(build_compaction_footer(10, -5) == "[tokenjuice] Output compacted to save tokens (15 of 10 characters omitted).")
 }
 
 test "compact_whitespace collapses ASCII and Unicode whitespace" {
     assert(compact_whitespace("  hello \t\n  world  ") == "hello world")
     assert(compact_whitespace("   \r\n\t ") == "")
     assert(compact_whitespace("a\u{00a0}\u{3000}b") == "a b")
+    assert(compact_whitespace("a\u{0085}b\u{180e}c\u{200b}d\u{2060}e") == "a\u{0085}b\u{180e}c\u{200b}d\u{2060}e")
+    assert(compact_whitespace("a\u{2001}b\u{2005}c\u{2009}d") == "a b c d")
 }
 
 test "shell operator classifiers respect quotes and escapes" {
@@ -364,6 +372,11 @@ test "shell operator classifiers respect quotes and escapes" {
     assert(!is_compound_shell_command("echo 'a && b | c; d'"))
     assert(!has_sequential_shell_commands("echo \"a || b; c\""))
     assert(!is_compound_shell_command("echo a\\; echo b"))
+    assert(is_compound_shell_command("echo \"\\\\\" && b"))
+    assert(has_sequential_shell_commands("echo a\\\\; echo b"))
+    assert(!is_compound_shell_command("echo 'a\\' && b"))
+    assert(is_compound_shell_command("echo \\|| b"))
+    assert(!has_sequential_shell_commands("echo \\|| b"))
 }
 
 test "is_valid_artifact_id validates prefix, length, and hex/dash alphabet" {

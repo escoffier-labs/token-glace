@@ -6,5 +6,9 @@
   ["echo \\&\\& escaped and"],
   ["echo trailing\\"],
   ["printf 'line1\\nline2'"],
-  ["cmd1 & cmd2"]
+  ["cmd1 & cmd2"],
+  ["echo \"\\\\\" && b"],
+  ["echo a\\\\; echo b"],
+  ["echo 'a\\' && b"],
+  ["echo \\|| b"]
 ]

@@ -12,11 +12,19 @@
     },
     {
       "args": ["strip-ansi"],
+      "stdin": "\u001b]0;title\u001b\\body\u001bMtail\u001b"
+    },
+    {
+      "args": ["strip-ansi"],
       "stdin": "plain output without escape codes\n"
     },
     {
       "args": ["compact-ws"],
       "stdin": "  hello \t\n  world \u00a0\u3000 done  \r\n"
+    },
+    {
+      "args": ["compact-ws"],
+      "stdin": "\u000b\u000c\u1680a\u2000\u2001\u200a\u2028\u2029\u202f\u205f\ufeffb"
     },
     {
       "args": ["compact-ws"],
@@ -32,7 +40,28 @@
       "args": ["footer", "0", "0"]
     },
     {
+      "args": ["footer", "-0", "-0"]
+    },
+    {
       "args": ["footer", "+100", "50"]
+    },
+    {
+      "args": ["footer", "-10", "-20"]
+    },
+    {
+      "args": ["footer", "9007199254740991", "0"]
+    },
+    {
+      "args": ["footer", "-9007199254740991", "-9007199254740991"]
+    },
+    {
+      "args": ["footer", "9007199254740992", "0"]
+    },
+    {
+      "args": ["footer", "-9007199254740992", "0"]
+    },
+    {
+      "args": ["footer", "9223372036854775808", "0"]
     },
     {
       "args": ["footer", "not-a-number", "10"]
@@ -45,6 +74,12 @@
     },
     {
       "args": ["is-compound", "echo 'a && b | c; d'"]
+    },
+    {
+      "args": ["is-compound", "echo a\\; echo b"]
+    },
+    {
+      "args": ["is-compound", "echo \"\\\\\" && b"]
     },
     {
       "args": ["is-compound"],
@@ -60,6 +95,13 @@
       "args": ["has-sequential", "echo \"a || b; c\""]
     },
     {
+      "args": ["has-sequential", "echo \\|\\| escaped"]
+    },
+    {
+      "args": ["has-sequential"],
+      "stdin": "echo first && echo second"
+    },
+    {
       "args": ["is-artifact-id", "tj_0123456789af"]
     },
     {
@@ -67,6 +109,18 @@
     },
     {
       "args": ["is-artifact-id", "../tj_0123456789"]
+    },
+    {
+      "args": []
+    },
+    {
+      "args": ["footer"]
+    },
+    {
+      "args": ["footer", "10"]
+    },
+    {
+      "args": ["is-artifact-id"]
     },
     {
       "args": ["unknown-cmd"]
