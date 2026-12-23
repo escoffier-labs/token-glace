@@ -16,6 +16,10 @@
     },
     {
       "args": ["strip-ansi"],
+      "stdin": "\ufeff\u001b[32mBOM preserved\u001b[0m\n"
+    },
+    {
+      "args": ["strip-ansi"],
       "stdin": "plain output without escape codes\n"
     },
     {

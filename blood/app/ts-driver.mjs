@@ -6,7 +6,7 @@ import { buildCompactionFooter } from "../../dist/core/compaction-metadata.js";
 import { compactWhitespace } from "../../dist/core/reduce-utils.js";
 import { stripAnsi } from "../../dist/core/text.js";
 
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 async function readStdin() {
   const chunks = [];

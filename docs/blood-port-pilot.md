@@ -69,7 +69,7 @@ blood/
 │   └── is_valid_artifact_id/
 └── app/
     ├── ts-driver.mjs          # Reference Node CLI importing Token Glace's dist/core/*.js
-    └── cli-manifest.json      # 38-case blood-anything app record / app gate matrix
+    └── cli-manifest.json      # 39-case blood-anything app record / app gate matrix
 ```
 
 ## Verification Evidence
@@ -98,9 +98,9 @@ Total: **1,256/1,256** gate calls matched, **119/119** recorded+challenge calls 
 
 ### CLI Application Gate (`blood-anything app record` / `app gate`)
 
-`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 38 fixture cases (all 6 subcommands, stdin & argv modes including `has-sequential` stdin, ANSI CSI/OSC-BEL/OSC-ST/incomplete/stray-ESC sequences, ASCII & Unicode `\s` whitespace, quoted & escaped shell commands, valid/invalid artifact IDs, signed/`-0`/`±MAX_SAFE_INTEGER`/out-of-range/overflow integer parsing, and exit-code-2 argument/usage errors):
+`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 39 fixture cases (all 6 subcommands, stdin & argv modes including `has-sequential` stdin, BOM-prefixed UTF-8 stdin, ANSI CSI/OSC-BEL/OSC-ST/incomplete/stray-ESC sequences, ASCII & Unicode `\s` whitespace, quoted & escaped shell commands, valid/invalid artifact IDs, signed/`-0`/`±MAX_SAFE_INTEGER`/out-of-range/overflow integer parsing, and exit-code-2 argument/usage errors):
 
-- Result: **PASS 38/38 matched (`first_mismatch: null`)**
+- Result: **PASS 39/39 matched (`first_mismatch: null`)**
 - Strict invalid-UTF-8 stdin parity check: **PASS** (both `blood/app/ts-driver.mjs` and compiled `token_glace_core` reject `[0xff, 0xfe]` with stderr `"error: invalid utf-8 on stdin\n"`, empty stdout, and exit code `1`)
 
 ## Limitations, Sampled vs. Unsampled Coverage, and Residuals
