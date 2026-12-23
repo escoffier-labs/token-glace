@@ -82,7 +82,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                 return 2
             }
         }
-        if !is_safe_int(reduced_chars) {
+        if !is_safe_int(reduced_chars) || !is_safe_int(raw_chars - reduced_chars) {
             std.sys.Stdio.eprintln("error: invalid integer argument")
             return 2
         }

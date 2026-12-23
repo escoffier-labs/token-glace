@@ -59,7 +59,7 @@ if (cmd === "footer") {
   }
   const rawChars = parseStrictInt(rest[0]);
   const reducedChars = parseStrictInt(rest[1]);
-  if (rawChars === null || reducedChars === null) {
+  if (rawChars === null || reducedChars === null || !Number.isSafeInteger(rawChars - reducedChars)) {
     process.stderr.write("error: invalid integer argument\n");
     process.exit(2);
   }

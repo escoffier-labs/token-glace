@@ -69,7 +69,7 @@ blood/
 │   └── is_valid_artifact_id/
 └── app/
     ├── ts-driver.mjs          # Reference Node CLI importing Token Glace's dist/core/*.js
-    └── cli-manifest.json      # 39-case blood-anything app record / app gate matrix
+    └── cli-manifest.json      # 41-case blood-anything app record / app gate matrix
 ```
 
 ## Verification Evidence
@@ -98,16 +98,16 @@ Total: **1,256/1,256** gate calls matched, **119/119** recorded+challenge calls 
 
 ### CLI Application Gate (`blood-anything app record` / `app gate`)
 
-`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 39 fixture cases (all 6 subcommands, stdin & argv modes including `has-sequential` stdin, BOM-prefixed UTF-8 stdin, ANSI CSI/OSC-BEL/OSC-ST/incomplete/stray-ESC sequences, ASCII & Unicode `\s` whitespace, quoted & escaped shell commands, valid/invalid artifact IDs, signed/`-0`/`±MAX_SAFE_INTEGER`/out-of-range/overflow integer parsing, and exit-code-2 argument/usage errors):
+`blood-anything app gate` compiled `blood/pkg` in a clean build directory and compared exact stdout bytes, stderr bytes, and exit codes against `blood/app/ts-driver.mjs` across all 41 fixture cases (all 6 subcommands, stdin & argv modes including `has-sequential` stdin, BOM-prefixed UTF-8 stdin, ANSI CSI/OSC-BEL/OSC-ST/incomplete/stray-ESC sequences, ASCII & Unicode `\s` whitespace, quoted & escaped shell commands, valid/invalid artifact IDs, signed/`-0`/`±MAX_SAFE_INTEGER`/unsafe-difference/out-of-range/overflow integer parsing, and exit-code-2 argument/usage errors):
 
-- Result: **PASS 39/39 matched (`first_mismatch: null`)**
+- Result: **PASS 41/41 matched (`first_mismatch: null`)**
 - Strict invalid-UTF-8 stdin parity check: **PASS** (both `blood/app/ts-driver.mjs` and compiled `token_glace_core` reject `[0xff, 0xfe]` with stderr `"error: invalid utf-8 on stdin\n"`, empty stdout, and exit code `1`)
 
 ## Limitations, Sampled vs. Unsampled Coverage, and Residuals
 
 - **Sampled vs. unsampled:** Differential gates check recorded fixtures, 100 seeded random inputs, 100 nearby mutations, and curated challenge cases per function. Passing gates provide empirical parity evidence on those samples, not a formal proof over all inputs. `blood-anything challenge` wire encoding rejects NUL (`\u0000`) in strings and integers outside signed 32-bit; NUL-in-OSC is covered by `blood/pkg/core.blood` native unit tests, and `±MAX_SAFE_INTEGER` / `i64` overflow boundaries are covered by the CLI `app gate`.
 - **Scalar & CLI contract limitations:**
-  - `buildCompactionFooter` operates on `i64` in Blood vs. IEEE-754 `number` in JavaScript. Both `blood/pkg/main.blood` and `blood/app/ts-driver.mjs` enforce JS safe-integer bounds (`[-9007199254740991, 9007199254740991]`) and emit `"error: invalid integer argument\n"` (exit `2`) on malformed or out-of-range/overflow inputs, which also prevents `i64` subtraction overflow in `build_compaction_footer`.
+  - `buildCompactionFooter` operates on `i64` in Blood vs. IEEE-754 `number` in JavaScript. Both `blood/pkg/main.blood` and `blood/app/ts-driver.mjs` enforce JS safe-integer bounds (`[-9007199254740991, 9007199254740991]`) on both arguments and require the derived omitted difference (`raw - reduced`) to be a safe integer, emitting `"error: invalid integer argument\n"` (exit `2`) on malformed, out-of-range, overflow, or unsafe-difference inputs. This prevents `i64` subtraction overflow and IEEE-754 rounding divergence in `build_compaction_footer`.
   - `stripAnsi` and `compactWhitespace` operate on valid UTF-8 `str` inputs; lone UTF-16 surrogates (which JavaScript strings can hold but valid UTF-8 cannot) are outside the UTF-8 contract.
   - **Strict UTF-8 stdin contract:** Both `blood/pkg/main.blood` and `blood/app/ts-driver.mjs` enforce fatal UTF-8 decoding on stdin (`"error: invalid utf-8 on stdin\n"`, exit `1`). Token Glace's TypeScript runtime (`Buffer.toString("utf8")`) instead performs lossy U+FFFD replacement on raw invalid UTF-8 bytes from noisy terminal output; any future runtime cutover for `stripAnsi` must handle invalid UTF-8 bytes explicitly.
   - Modules with relative `.js` ESM imports (`src/core/text.ts`, `src/core/reduce-utils.ts`, `src/core/artifacts.ts`) are recorded against their compiled `dist/core/*.js` targets because `blood-anything`'s local dependency resolver checks for the imported `.js` path on disk. `scripts/verify-blood-pilot.mjs` verifies that all 5 required `dist/core/*.js` files exist and are at least as new as their `src/core/*.ts` sources, and asserts zero drift between `blood/pkg/core.blood` and `blood/ports/*/port.blood`.
