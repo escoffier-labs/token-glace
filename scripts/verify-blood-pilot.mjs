@@ -49,8 +49,19 @@ const PORTS = [
   },
 ];
 
+function buildChildEnv() {
+  const env = { ...process.env };
+  if (process.env.BLOOD_BIN && (process.env.BLOOD_BIN.includes("/") || process.env.BLOOD_BIN.includes("\\"))) {
+    const binDir = dirname(resolve(process.env.BLOOD_BIN));
+    env.PATH = env.PATH ? `${binDir}:${env.PATH}` : binDir;
+  }
+  return env;
+}
+
+const childEnv = buildChildEnv();
+
 function run(cmd, args, cwd = repoRoot) {
-  execFileSync(cmd, args, { cwd, stdio: "inherit" });
+  execFileSync(cmd, args, { cwd, env: childEnv, stdio: "inherit" });
 }
 
 function main() {
