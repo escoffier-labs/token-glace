@@ -11,6 +11,7 @@ import { createProcessRunner } from "./e2e-process.mjs";
 const bun = resolve(process.argv[2]);
 const host = resolve(process.argv[3]);
 const packageRoot = process.argv[4] ? resolve(process.argv[4]) : fileURLToPath(new URL("..", import.meta.url));
+const packageName = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")).name;
 const cli = join(packageRoot, "dist", "cli", "main.js");
 const root = await mkdtemp(join(tmpdir(), "tokenjuice-omp-e2e-"));
 const home = join(root, "home");
@@ -206,15 +207,15 @@ try {
   assert.equal(version, "omp/19.8.6");
   const baseline = await session("baseline", false);
   await runHost(["plugin", "link", packageRoot]);
-  assert.ok((await runHost(["plugin", "list"])).stdout.includes("tokenjuice"));
+  assert.ok((await runHost(["plugin", "list"])).stdout.includes(packageName));
   await runHost(["plugin", "doctor"]);
   await session("installed", true, baseline);
-  await runHost(["plugin", "disable", "tokenjuice"]);
+  await runHost(["plugin", "disable", packageName]);
   await session("disabled", false, baseline);
-  await runHost(["plugin", "enable", "tokenjuice"]);
+  await runHost(["plugin", "enable", packageName]);
   await session("enabled", true, baseline);
-  await runHost(["plugin", "uninstall", "tokenjuice"]);
-  assert.ok(!(await runHost(["plugin", "list"])).stdout.includes("tokenjuice"));
+  await runHost(["plugin", "uninstall", packageName]);
+  assert.ok(!(await runHost(["plugin", "list"])).stdout.includes(packageName));
   await session("uninstalled", false, baseline);
   process.stdout.write(`${JSON.stringify({ ok: true, host: "omp", version, bunVersion,
     phases: ["baseline", "installed", "disabled", "enabled", "uninstalled"],
