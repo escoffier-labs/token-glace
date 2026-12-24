@@ -37,6 +37,126 @@ Merge [vincentkoc/tokenjuice](https://github.com/vincentkoc/tokenjuice) v0.8.2 t
 
 - Preserve Claude Code Bash response metadata and image-valued output, accept host-sized hook payloads, skip output requested through Token Glace or tokenjuice raw/full modes, and validate every managed Claude Code hook during doctor checks.
 
+### Upstream sync
+
+Merge [vincentkoc/tokenjuice](https://github.com/vincentkoc/tokenjuice) v0.11.3 plus unreleased `main` (through `66865a8`). Upstream PR numbers below refer to that repository. Claude Code keeps this fork's PostToolUse default and opt-in PreToolUse wrapping.
+
+- Count paths from `find`, `/bin/find` and `/usr/bin/find` even when a permission error hides part of the listing. Keep command output, custom formats and NUL-separated paths intact when using `-exec`, `-execdir`, `-ok`, `-okdir`, `-printf` or `-print0`.
+- Speed up `stats --by-source` on pages with many different sources by grouping entries once and sharing the calendar formatter.
+- Warn when a Copilot CLI or Copilot agent hook uses a different Tokenjuice package. Leave bare repository commands for the agent's own PATH to resolve.
+- Flag mismatched hook packages for Cline, Codely CLI, Droid, Gemini CLI, Qwen Code, Qoder CLI and Snow CLI. Include the paths checked in doctor JSON and keep configuration errors separate from version warnings.
+- Check the installed Tokenjuice versions behind both launchers in Claude Code, CodeBuddy, Cursor, Devin, Empryo, ZCode and VS Code Copilot.
+- Warn when the configured Codex hook points to a different Tokenjuice package version, even when the launcher path still matches.
+- Check the separate `--wrap-launcher` path during hook diagnosis so a missing wrapper is visible even when the pre-tool hook can start.
+- Report a Homebrew pin only when a Tokenjuice launcher uses a versioned Cellar path. A Homebrew Node runtime alone no longer hides a hook command mismatch.
+- Document and verify Microsoft Copilot SDK 2.x session hooks alongside GitHub Copilot SDK 1.x.
+- Explain how to retain failed command output in the project guidance installed by `tokenjuice install agents-md`.
+- Exclude AppleDouble files and extended attributes from CLI tarballs built on macOS.
+- Support DeepSeek Harness `0.3.0-rc.3` and `0.3.0-rc.4` alongside `0.2.2-alpha.2`. Check native output again after removing the plugin.
+- Preserve verified OMP 19 timing notices when compacting successful Bash results and leave incomplete output untouched.
+- Restore only the Pi extension replaced by the current install. Leave unrelated backups alone and stop if the recorded copy has changed.
+- List available hosts and aliases from the CLI registries, including Empryo and SoulForge. Keep retired hooks visible for diagnosis and removal only.
+- Preserve repository file reads through `git show`, `gh api` and `ghx api`, including JSON content and decoded blobs.
+- Keep language totals and the project total together in long per-file Tokei reports.
+- Preserve edited JetBrains AI Assistant and Zencoder rules and stop if the original backup is missing.
+- Match Java main classes and runnable JAR names in rules. Count `argv0` aliases once so a generic executable list cannot outweigh a specific launch target.
+- Summarize clean SANY parser and PlusCal translation logs. Keep semantic errors even when SANY exits successfully.
+- Keep the seed, final verdict and state counts for completed TLC searches. Preserve counterexamples and tool-mode output.
+- Keep module locations, prover availability and proof totals from `tlapm`. Preserve failed obligations and tool output.
+- Keep TLAPM locations, prover notices and totals together. Preserve Apalache predicates, bounds and output paths when summaries reach the inline limit.
+- Show the final job count for successful `lake build` runs. Keep warnings, failures and logs missing the completion message intact.
+- Shorten repeated Lean unused-variable hints and `leanchecker` replay logs. Preserve evaluated values, machine-readable output and proof diagnostics.
+- Condense repeated `lake test` compiler traces and `lake lint` notices about inactive environment linters. Preserve custom test output and unrecognized driver commands in both test and build logs.
+- Show Apalache verification bounds, predicates and output locations. Keep counterexample and solver diagnostics intact.
+- Condense passing Quint tests and successful simulations. Keep the invariants, trace statistics and reproduction seed, and preserve failing traces.
+- Keep Quint simulation and verification verdicts with the replay seed. Preserve each test total on short summaries.
+- Preserve edited LeanCTL project instructions on uninstall and stop when the recorded backup is missing.
+- Summarize completed Quint checks with TLC. Preserve counterexamples, frontend diagnostics and compiled TLA+ or JSON output.
+- Read current Codex hook segments in the log analyzer, flag partial data and add `--hooks-only` for audits without session access.
+- Preserve earlier backups when updating standalone Codex hooks. Leave unchanged reinstalls and repeated removals alone.
+- Stop Codex hook updates if the shared renderer is missing. This prevents duplicate hooks and hooks returning after uninstall.
+- Count dependency rows in plain `cargo tree` output. Keep formatted and inverted trees intact.
+- Use Cargo’s finished profile line for clean builds, checks and Clippy runs. Preserve warnings, errors and machine-readable messages.
+- Count test names in `cargo nextest list`. Keep JSON, verbose listings and build diagnostics intact.
+- Restore OpenCode V2.5 compaction for successful foreground shell results while preserving exit status, timing, incomplete output and failures.
+- Restore the original Aider, Continue and Windsurf files on uninstall. Keep unrelated files and local edits, and skip unchanged reinstalls.
+- Keep existing OpenCode plugin backups and skip rewriting an unchanged plugin on reinstall.
+- Summarize Git LFS inventories with local content and keep pointer-only entries and JSON intact.
+- Let rules keep complete results for machine-readable flags, failed or partial runs, missing completion messages and unexpected lines in otherwise successful logs.
+- Keep the job count in short Lake summaries. Rules can use `filters.keepOnOverflow` to keep complete lines on overflow. Search results retain their context when they fit.
+- Add failure-preserving wrapping guidance for Kilo CLI and verify the workspace rule throughout installation and removal.
+- Restore replaced Kilo workspace rules, keep prior config references and use numbered backups for config edits.
+- Protect TLC verdicts, state counts and replay seeds, SANY source paths and PlusCal filenames from clipping.
+- Clarify which project files Agentloom updates and where agents.ge leaves its rules after sync.
+- Explain how project trust and shell version selection affect Mistral Vibe when checking the installation.
+- Check the local instruction declaration, order and filename conflicts for Agent Layer 1.x before install and removal, including explicit paths and directory aliases for the managed file.
+- Restore project skills replaced by Baz, Blackbox, Blocks, Clawdbot, Ona and Stagewise installs. Preserve later edits and earlier backups.
+- Save changed Devin project hooks to the next available backup and leave earlier copies untouched.
+- Preserve edits to Coder, ECA, Elyra, nanobot and pi-go skills. Keep the installed skill if its recorded backup is missing.
+- Keep edited mcp-agent definitions intact. Stop an upgrade or uninstall if the recorded backup is unavailable.
+- Count only emitted Codex rewrites toward net character savings in the log analyzer, and report events without usable sizes separately.
+- Count and sample plain `go list` package paths. Preserve formatted, JSON and module output.
+- Keep command output from `find`, `fd` and `fdfind` intact through `env` and shell wrappers. Preserve custom formats and detailed listings from `find -ls` and `fd -l`.
+- Keep local edits to Docker Agent, SWE-agent and mini-SWE-agent files. Restore the original through mini-SWE-agent’s XML to JSON upgrade.
+- Shorten Deno check, lint, format-check and passing test logs. Preserve test output, failures and format diffs.
+- Use the same command family in the Codex last-event snapshot and history, omitting the full shell command from both.
+- Keep Oxfmt’s check result and configuration notices. Shorten long Knip unused-file inventories while retaining counts and hints.
+- Keep command arguments out of artifact statistics, including the command selected during rule matching.
+- Keep top-level names and native totals in long `tree` listings. Preserve JSON, XML, links and errors.
+- Count simple one-column `eza` listings without shortening long-format output or errors.
+- Count one-character filenames in `ls`, `fd`, `fdfind`, `rg --files` and `git ls-files` output.
+- Restore replaced Bito guidelines on uninstall. Keep the config reference when the guideline has local edits or its backup cannot be verified.
+- Keep the verdict for clean Ruff and ty checks, including `uv run`. Preserve diffs, findings, fixes and structured output.
+- Preserve previous Claude Code settings backups and skip the write when the installed hook already matches.
+- Use the Vite 8.4.1 development dependency already pinned in the manifest. Remove the older override that forced Vitest to use 8.3.5.
+- Preserve existing hook backups for Copilot CLI, Copilot agent and VS Code Copilot. Reinstalling unchanged hooks leaves the files alone.
+- Keep unchanged stderr output byte-for-byte in `wrap`, including the original line ending, and measure the text actually emitted.
+- Preserve NUL-separated paths from `find`, `fd`, `fdfind`, `rg --files` and `ls`, including filenames that contain newlines.
+- Keep existing Codely CLI settings backups during install and removal. Skip the write when the hook already matches.
+- Preserve edited Aether prompts and their settings. Check the recorded prompt backup before updating any agent references.
+- Preserve earlier Cursor hook backups on reinstall. Skip rewriting an unchanged hooks file.
+- Preserve `wrap --raw` and `wrap --full` in post-tool hooks when a local build runs from `dist/cli/main.js` in a differently named checkout.
+- Trim verbose `golangci-lint run` progress. Retain the active linters, issue count and elapsed time on clean runs.
+- Match command rules in the Open WebUI export. Restore the original tool when removing an unchanged export. Keep local edits and check the recorded backup before restoring it.
+- Keep earlier CodeBuddy, Droid and ZCode settings backups and avoid replacing an unchanged hook file.
+- Restore replaced Agent Layer, Agentloom, agents.ge, AgentsMesh and Kiro instructions on uninstall. Keep unrelated files and local edits.
+- Keep previous Gemini CLI and Qwen Code settings backups when updating hooks. Skip unchanged installs.
+- Match exact command prefixes with `argvPrefixes` in built-in, project and user rules, including nested subcommands such as `uv run ruff check`.
+- Add beta Tuanjie Codely CLI `BeforeTool` wrapping for shell commands, with installer, diagnostics and removal support.
+- Summarize clean mypy, Pyright and basedpyright output while keeping notes, warnings and type errors intact.
+- Count dependency rows in plain `uv tree` reports. Preserve JSON, inverted trees, diagnostics and failed runs.
+- Keep mixed GitHub CLI JSON results intact when an error or unrecognized record would otherwise disappear. Preserve branch commit metadata.
+- Preserve JSON output, exception details and exit codes in mini-SWE-agent observations. Show retry guidance only when text is omitted.
+
+## 0.11.3 - 2026-12-02
+
+- Add a MiniMax Code plugin for native foreground Bash input wrapping, managed through the host's local plugin catalog, with native headless lifecycle and model-visible output coverage for `0.7.2`.
+- Add an oh-my-pi native package extension for eligible successful Bash output; verify native package lifecycle, model-visible output and preserved replay metadata with OMP 18.20.0.
+- Add a pinned Snow CLI native acceptance fixture for exit-1 replacement, model-visible results and uninstall.
+- Add a Snow CLI afterToolCall integration that compacts successful local terminal results while preserving failure output and native status.
+- Add a beta MiMo Code file hook for successful Bash output, preserving failed, truncated, raw and exact-read results, with native Linux x64 CLI 0.1.17 acceptance coverage.
+- Add a native OmO extension for completed root Bash output, including native text-only results and matching structured results; qualify the standalone launcher against a local model fixture.
+- Add a native OpenHanako / HanaAgent result plugin for completed successful shell output, preserving execution metadata and bypassing partial or interactive results. A pinned Linux app-core fixture verifies native plugin permission gates and model-visible output; desktop and PTY acceptance remain unqualified.
+- Add project-local Empryo / SoulForge pre-tool wrapping with preserved shell inputs, shared failure handling, and owned-hook lifecycle commands.
+- Qualify Empryo / SoulForge 2.20.25 native hooks and model-visible output with an isolated CLI fixture; document the host's failure-output limits.
+- Add ZCode native pre-tool Bash wrapping with configuration lifecycle checks, full input preservation, and native model-visible acceptance for the pinned macOS agent.
+- Add a QwenPaw workspace skill package with explicit-agent import, dependency checks and failure-preserving command guidance.
+- Add a Paimon guidance skill with native discovery paths, isolated lifecycle commands and failure-preserving wrapping.
+- Add a Mister Morph guidance skill with native discovery paths, isolated lifecycle commands and failure-preserving wrapping.
+- Add a Shelley guidance skill with native discovery paths, isolated lifecycle commands and failure-preserving wrapping.
+- Add fx project instruction guidance with isolated lifecycle management and explicit workspace selection.
+- Add Craft Agents guidance skills with explicit workspace selection and safe install, doctor, and uninstall commands.
+- Add AtomCode project guidance skills with safe install, doctor, and uninstall commands.
+- Add nanobot workspace skill guidance with custom workspace selection and restorable installation.
+- Add Muse Code project skill guidance with owned-file install, doctor and uninstall commands.
+- Add a project-local miniQ guidance skill with install, doctor and uninstall commands.
+- Add a beta DevEco Code native Bash-result plugin with owned-file lifecycle and successful, complete-output checks.
+- Document coverage and native integration gaps for the 38-agent Magpie catalog audit.
+- Add an Alma native plugin for foreground Bash wrapping on macOS and Linux, verified on Linux Alma Server 0.4.1176.
+- Preserve make and Docker build failure diagnostics, exact lockfile reads, and machine-readable Git status and NUL-separated inventories.
+- Keep OpenClaw shell output when the final compaction notice would erase the savings, and record savings against what was delivered.
+- Remove unreliable result counters from npm, pnpm, yarn and bun test wrappers; keep runner totals and failure diagnostics.
+
 ## 0.11.2 - 2026-11-19
 
 - Point the wrap footer at the stored-output command only when one is shown.

@@ -123,9 +123,17 @@ async function stageFile(parent: string, data: Buffer, metadata?: Stats, mode?: 
   }
 }
 
+export async function writeChangedSettingsFile(file: SettingsFile, text: string): Promise<string | undefined> {
+  if (file.data?.equals(Buffer.from(text))) {
+    await assertUnchanged(file);
+    return undefined;
+  }
+  return writeSettingsFile(file, text, "preserve");
+}
+
 export async function writeSettingsFile(
   original: SettingsFile,
-  text: string,
+  text: string | Buffer,
   backup?: "replace" | "preserve",
   options: { mode?: number } = {},
 ): Promise<string | undefined> {
@@ -135,7 +143,8 @@ export async function writeSettingsFile(
     file = { ...file, targetPath: join(await realpath(dirname(file.logicalPath)), basename(file.logicalPath)) };
   }
   await assertUnchanged(file);
-  const staged = await stageFile(dirname(file.targetPath), Buffer.from(text), file.metadata, options.mode);
+  const data = typeof text === "string" ? Buffer.from(text) : text;
+  const staged = await stageFile(dirname(file.targetPath), data, file.metadata, options.mode);
   let stagedBackup: StagedFile | undefined;
   try {
     let backupPath: string | undefined;

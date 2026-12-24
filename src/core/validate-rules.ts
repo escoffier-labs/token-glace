@@ -49,6 +49,26 @@ function validateMatch(value: unknown, path: string): string[] {
   if ("toolNames" in value && !isStringArray(value.toolNames)) {
     errors.push(`${path}.toolNames must be an array of strings`);
   }
+  if ("java" in value) {
+    const java = value.java;
+    if (!isRecord(java) || Object.keys(java).length === 0) {
+      errors.push(`${path}.java must specify mainClasses or jarNames`);
+    } else {
+      for (const [key, names] of Object.entries(java)) {
+        if (key !== "mainClasses" && key !== "jarNames") {
+          errors.push(`${path}.java has unknown key ${key}`);
+        } else if (!isStringArray(names) || names.length === 0) {
+          errors.push(`${path}.java.${key} must be a non-empty array of names`);
+        } else {
+          names.forEach((name, index) => {
+            const item = `${path}.java.${key}[${index}]`;
+            validateSafeString(name, item, errors);
+            if (/[\\/]/u.test(name)) errors.push(`${item} must be a name without a path`);
+          });
+        }
+      }
+    }
+  }
   if ("argv0" in value && !isStringArray(value.argv0)) {
     errors.push(`${path}.argv0 must be an array of strings`);
   }
@@ -61,6 +81,20 @@ function validateMatch(value: unknown, path: string): string[] {
   if ("commandIncludesAny" in value && !isStringArray(value.commandIncludesAny)) {
     errors.push(`${path}.commandIncludesAny must be an array of strings`);
   }
+  if ("argvPrefixes" in value) {
+    if (!Array.isArray(value.argvPrefixes) || value.argvPrefixes.length === 0) {
+      errors.push(`${path}.argvPrefixes must be a non-empty array`);
+    } else {
+      value.argvPrefixes.forEach((prefix, index) => {
+        const key = `${path}.argvPrefixes[${index}]`;
+        if (!Array.isArray(prefix) || prefix.length === 0) {
+          errors.push(`${key} must be a non-empty array`);
+          return;
+        }
+        prefix.forEach((part, offset) => validateSafeString(part, `${key}[${offset}]`, errors));
+      });
+    }
+  }
   if ("argvIncludes" in value) {
     if (!Array.isArray(value.argvIncludes) || !value.argvIncludes.every(isStringArray)) {
       errors.push(`${path}.argvIncludes must be an array of string arrays`);
@@ -69,6 +103,34 @@ function validateMatch(value: unknown, path: string): string[] {
   if ("argvIncludesAny" in value) {
     if (!Array.isArray(value.argvIncludesAny) || !value.argvIncludesAny.every(isStringArray)) {
       errors.push(`${path}.argvIncludesAny must be an array of string arrays`);
+    }
+  }
+  return errors;
+}
+
+function validatePatterns(value: unknown, path: string, errors: string[]): void {
+  if (!Array.isArray(value) || value.length === 0) {
+    errors.push(`${path} must be a non-empty array`);
+    return;
+  }
+  value.forEach((pattern, i) => validateSafeString(pattern, `${path}[${i}]`, errors));
+}
+
+function validatePassthrough(value: unknown): string[] {
+  if (!isRecord(value) || Object.keys(value).length === 0) {
+    return ["passthrough must be a non-empty object"];
+  }
+  const errors: string[] = [];
+  for (const [key, setting] of Object.entries(value)) {
+    const path = `passthrough.${key}`;
+    if (key === "unlessSuccessful") {
+      if (typeof setting !== "boolean") errors.push(`${path} must be a boolean`);
+    } else if (key === "unlessOutputMatches") {
+      validateSafeString(setting, path, errors);
+    } else if (key === "flags" || key === "outputPatterns" || key === "unlessEveryLineMatches") {
+      validatePatterns(setting, path, errors);
+    } else {
+      errors.push(`unknown property ${path}`);
     }
   }
   return errors;
@@ -176,8 +238,14 @@ export function validateRule(raw: unknown): ValidationResult {
   } else {
     errors.push(...validateMatch(raw.match, "match"));
   }
+  if ("passthrough" in raw) {
+    errors.push(...validatePassthrough(raw.passthrough));
+  }
   if ("filters" in raw) {
     errors.push(...validateOptionalStringArrayObject(raw.filters, "filters", ["skipPatterns", "keepPatterns"]));
+    if (isRecord(raw.filters) && "keepOnOverflow" in raw.filters) {
+      validatePatterns(raw.filters.keepOnOverflow, "filters.keepOnOverflow", errors);
+    }
   }
   if ("transforms" in raw) {
     errors.push(...validateOptionalBooleanObject(raw.transforms, "transforms", [

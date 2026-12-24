@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { runSnowCliAfterToolCallHook } from "../hosts/snow-cli/index.js";
+import { runEmpryoPreToolUseHook } from "../hosts/empryo/index.js";
+import { runCodelyCliBeforeToolHook } from "../hosts/codely-cli/index.js";
 import { compactFrameworkResult, type FrameworkSource } from "../core/integrations/compact-framework-result.js";
 
 import { stat } from "node:fs/promises";
@@ -21,6 +24,7 @@ export { decorateWrapInlineText } from "../core/wrap-format.js";
 import { runClaudeCodePostToolUseHook, runClaudeCodePreToolUseHook } from "../hosts/claude-code/index.js";
 import { runClinePreToolUseHook, runClinePostToolUseHook } from "../hosts/cline/index.js";
 import { runCodeBuddyPreToolUseHook } from "../hosts/codebuddy/index.js";
+import { runZCodePreToolUseHook } from "../hosts/zcode/index.js";
 import { runCommandCodePostToolUseHook } from "../hosts/command-code/index.js";
 import { runCodexPostToolUseHook } from "../hosts/codex/index.js";
 import { runCopilotAgentPostToolUseHook } from "../hosts/copilot-agent/index.js";
@@ -31,13 +35,14 @@ import { runDroidPostToolUseHook, runDroidPreToolUseHook } from "../hosts/droid/
 import { runGeminiCliAfterToolHook, runGeminiCliBeforeToolHook } from "../hosts/gemini-cli/index.js";
 import { runGrokCliPostToolUseHook } from "../hosts/grok-cli/index.js";
 import { runKimiPostToolUseHook } from "../hosts/kimi/index.js";
+import { runMiniMaxCodePreToolUseHook } from "../hosts/minimax-code/index.js";
 import { runMuxPostToolUseHook } from "../hosts/mux/index.js";
 import { runOpenHandsPostToolUseHook } from "../hosts/openhands/index.js";
 import { runQwenCodePostToolUseHook, runQwenCodePreToolUseHook } from "../hosts/qwen-code/index.js";
 import { runQoderPostToolUseHook } from "../hosts/qoder/hook.js";
 import { runVscodeCopilotPreToolUseHook } from "../hosts/vscode-copilot/index.js";
-import type { Format, ParsedArgs } from "./command-types.js";
-import { installCommands } from "./install-commands.js";
+import type { Format, HostCommandHandler, ParsedArgs } from "./command-types.js";
+import { installCommands, supportedInstallCommands } from "./install-commands.js";
 import { uninstallCommands } from "./uninstall-commands.js";
 import { doctorCommands } from "./doctor-commands.js";
 
@@ -48,6 +53,48 @@ const compactNumberFormatter = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
+
+const installUsageOptions = new Map([
+  ["claude-code", "[--local]"],
+  ["cline", "[--local]"],
+  ["codebuddy", "[--local]"],
+  ["codely-cli", "[--local]"],
+  ["codex", "[--local] [--no-omit]"],
+  ["copilot-agent", "[--local]"],
+  ["copilot-cli", "[--local]"],
+  ["craft-agents", "<workspace-dir>"],
+  ["cursor", "[--local]"],
+  ["deveco", "[--local]"],
+  ["devin", "[--local]"],
+  ["droid", "[--local]"],
+  ["empryo", "[--local]"],
+  ["gemini-cli", "[--local]"],
+  ["mimo-code", "[--local]"],
+  ["omo", "[--local]"],
+  ["opencode", "[--local]"],
+  ["opencode-v2", "[--local]"],
+  ["pi", "[--local] [--skip-command <name>]"],
+  ["qoder-cli", "[--local]"],
+  ["qwen-code", "[--local]"],
+  ["snow-cli", "[--local]"],
+  ["vscode-copilot", "[--local]"],
+  ["zcode", "[--local]"],
+]);
+
+function lifecycleUsage(action: "install" | "uninstall", commands: ReadonlyMap<string, HostCommandHandler>): string[] {
+  const groups = new Map<HostCommandHandler, [string, ...string[]]>();
+  for (const [name, handler] of commands) {
+    const names = groups.get(handler);
+    if (names) names.push(name);
+    else groups.set(handler, [name]);
+  }
+  return [...groups.values()].map(([name, ...aliases]) => {
+    const options = action === "install" ? installUsageOptions.get(name)
+      : name === "craft-agents" ? "<workspace-dir>" : undefined;
+    const suffix = aliases.length ? ` (aliases: ${aliases.join(", ")})` : "";
+    return `  tokenjuice ${action} ${name}${options ? ` ${options}` : ""}${suffix}`;
+  }).sort();
+}
 
 function printUsage(): void {
   process.stderr.write(
@@ -60,217 +107,13 @@ function printUsage(): void {
       "  tokenjuice compact-shell-result  (JSON stdin; captured output only)",
       "  tokenjuice wrap [--keep-failures] [--raw|--full] [--no-omit] [--no-stats] [--source <name>] -- <command> [args...] [--tee] [--store] [--max-capture-bytes <n>]",
       "  tokenjuice <command> ... [--trace]",
-      "  tokenjuice install adal",
-      "  tokenjuice install aether",
-      "  tokenjuice install aictl",
-      "  tokenjuice install ai-memory-protocol",
-      "  tokenjuice install aider",
-      "  tokenjuice install agent-layer",
-      "  tokenjuice install agentinit",
-      "  tokenjuice install agentlink",
-      "  tokenjuice install agentloom",
-      "  tokenjuice install agents-cli",
-      "  tokenjuice install agents-md",
-      "  tokenjuice install agentsge",
-      "  tokenjuice install agentsmesh",
-      "  tokenjuice install amazon-q",
-      "  tokenjuice install amp",
-      "  tokenjuice install ante",
-      "  tokenjuice install antigravity",
-      "  tokenjuice install anywhere-agents",
-      "  tokenjuice install augment",
-      "  tokenjuice install avante",
-      "  tokenjuice install baz",
-      "  tokenjuice install bito",
-      "  tokenjuice install blackbox",
-      "  tokenjuice install blocks",
-      "  tokenjuice install clawdbot",
-      "  tokenjuice install bob",
-      "  tokenjuice install builder",
-      "  tokenjuice install charlie",
-      "  tokenjuice install codex [--local] [--no-omit]",
-      "  tokenjuice install claude-code [--local] [--pre-tool-use]",
-      "  tokenjuice install cline [--local]",
-      "  tokenjuice install codeant",
-      "  tokenjuice install codebuff",
-      "  tokenjuice install codegen",
-      "  tokenjuice install coder-agents",
-      "  tokenjuice install coderabbit",
-      "  tokenjuice install codebuddy [--local]",
-      "  tokenjuice install continue",
-      "  tokenjuice install copilot-agent [--local]",
-      "  tokenjuice install crush",
-      "  tokenjuice install cursor [--local]",
-      "  tokenjuice install deepagents",
-      "  tokenjuice install devin [--local]",
-      "  tokenjuice install dot-agents",
-      "  tokenjuice install docker-agent",
-      "  tokenjuice install droid [--local]",
-      "  tokenjuice install eca",
-      "  tokenjuice install elyra",
-      "  tokenjuice install firebase-studio",
-      "  tokenjuice install forgecode",
-      "  tokenjuice install gemini-cli [--local]",
-      "  tokenjuice install gitlab-duo",
-      "  tokenjuice install goose",
-      "  tokenjuice install greptile",
-      "  tokenjuice install grok-build",
-      "  tokenjuice install grok-bot",
-      "  tokenjuice install gptme",
-      "  tokenjuice install jean2",
-      "  tokenjuice install jetbrains-ai",
-      "  tokenjuice install junie",
-      "  tokenjuice install jules",
-      "  tokenjuice install leanctl",
-      "  tokenjuice install kiro",
-      "  tokenjuice install kilo",
-      "  tokenjuice install localcode",
-      "  tokenjuice install mcp-agent",
-      "  tokenjuice install mini-swe-agent",
-      "  tokenjuice install swe-agent",
-      "  tokenjuice install stagewise",
-      "  tokenjuice install mistral-vibe",
-      "  tokenjuice install mux [--local]",
-      "  tokenjuice install novakit",
-      "  tokenjuice install knowns",
-      "  tokenjuice install ona",
-      "  tokenjuice install open-interpreter",
-      "  tokenjuice install openwebui",
-      "  tokenjuice install pi [--local] [--skip-command <name>]",
-      "  tokenjuice install pi-go",
-      "  tokenjuice install plandex",
-      "  tokenjuice install qodo",
-      "  tokenjuice install qoder",
-      "  tokenjuice install qoder-cli [--local]",
-      "  tokenjuice install qwenwork",
-      "  tokenjuice install qoderwork",
-      "  tokenjuice install replit",
-      "  tokenjuice install opencode [--local]",
-      "  tokenjuice install opencode-v2 [--local]",
-      "  tokenjuice install qwen-code [--local]",
-      "  tokenjuice install roo",
-      "  tokenjuice install rovo",
-      "  tokenjuice install ruler",
-      "  tokenjuice install tabby",
-      "  tokenjuice install tabnine",
-      "  tokenjuice install trae",
-      "  tokenjuice install uipath",
-      "  tokenjuice install vscode-copilot [--local]",
-      "  tokenjuice install warp",
-      "  tokenjuice install copilot-cli [--local]",
-      "  tokenjuice install windsurf",
-      "  tokenjuice install zed",
-      "  tokenjuice install zencoder",
-      "  tokenjuice uninstall adal",
-      "  tokenjuice uninstall aether",
-      "  tokenjuice uninstall aictl",
-      "  tokenjuice uninstall ai-memory-protocol",
-      "  tokenjuice uninstall aider",
-      "  tokenjuice uninstall agent-layer",
-      "  tokenjuice uninstall agentinit",
-      "  tokenjuice uninstall agentlink",
-      "  tokenjuice uninstall agentloom",
-      "  tokenjuice uninstall agents-cli",
-      "  tokenjuice uninstall agents-md",
-      "  tokenjuice uninstall agentsge",
-      "  tokenjuice uninstall agentsmesh",
-      "  tokenjuice uninstall amazon-q",
-      "  tokenjuice uninstall amp",
-      "  tokenjuice uninstall ante",
-      "  tokenjuice uninstall antigravity",
-      "  tokenjuice uninstall anywhere-agents",
-      "  tokenjuice uninstall augment",
-      "  tokenjuice uninstall avante",
-      "  tokenjuice uninstall baz",
-      "  tokenjuice uninstall bito",
-      "  tokenjuice uninstall blackbox",
-      "  tokenjuice uninstall blocks",
-      "  tokenjuice uninstall clawdbot",
-      "  tokenjuice uninstall bob",
-      "  tokenjuice uninstall builder",
-      "  tokenjuice uninstall charlie",
-      "  tokenjuice uninstall codex",
-      "  tokenjuice uninstall claude-code",
-      "  tokenjuice uninstall cline",
-      "  tokenjuice uninstall codeant",
-      "  tokenjuice uninstall codebuff",
-      "  tokenjuice uninstall codegen",
-      "  tokenjuice uninstall coder-agents",
-      "  tokenjuice uninstall coderabbit",
-      "  tokenjuice uninstall codebuddy",
-      "  tokenjuice uninstall command-code",
-      "  tokenjuice uninstall continue",
-      "  tokenjuice uninstall copilot-agent",
-      "  tokenjuice uninstall crush",
-      "  tokenjuice uninstall cursor",
-      "  tokenjuice uninstall deepagents",
-      "  tokenjuice uninstall devin",
-      "  tokenjuice uninstall dot-agents",
-      "  tokenjuice uninstall docker-agent",
-      "  tokenjuice uninstall droid",
-      "  tokenjuice uninstall eca",
-      "  tokenjuice uninstall elyra",
-      "  tokenjuice uninstall firebase-studio",
-      "  tokenjuice uninstall forgecode",
-      "  tokenjuice uninstall gemini-cli",
-      "  tokenjuice uninstall gitlab-duo",
-      "  tokenjuice uninstall goose",
-      "  tokenjuice uninstall greptile",
-      "  tokenjuice uninstall grok-build",
-      "  tokenjuice uninstall grok-bot",
-      "  tokenjuice uninstall grok-cli",
-      "  tokenjuice uninstall gptme",
-      "  tokenjuice uninstall jean2",
-      "  tokenjuice uninstall jetbrains-ai",
-      "  tokenjuice uninstall junie",
-      "  tokenjuice uninstall jules",
-      "  tokenjuice uninstall leanctl",
-      "  tokenjuice uninstall knowns",
-      "  tokenjuice uninstall kimi",
-      "  tokenjuice uninstall kiro",
-      "  tokenjuice uninstall kilo",
-      "  tokenjuice uninstall localcode",
-      "  tokenjuice uninstall mcp-agent",
-      "  tokenjuice uninstall mini-swe-agent",
-      "  tokenjuice uninstall swe-agent",
-      "  tokenjuice uninstall stagewise",
-      "  tokenjuice uninstall mistral-vibe",
-      "  tokenjuice uninstall mux",
-      "  tokenjuice uninstall novakit",
-      "  tokenjuice uninstall ona",
-      "  tokenjuice uninstall openhands",
-      "  tokenjuice uninstall open-interpreter",
-      "  tokenjuice uninstall openwebui",
-      "  tokenjuice uninstall pi",
-      "  tokenjuice uninstall pi-go",
-      "  tokenjuice uninstall opencode",
-      "  tokenjuice uninstall opencode-v2",
-      "  tokenjuice uninstall plandex",
-      "  tokenjuice uninstall qodo",
-      "  tokenjuice uninstall qoder",
-      "  tokenjuice uninstall qoder-cli [--local]",
-      "  tokenjuice uninstall qwenwork",
-      "  tokenjuice uninstall qoderwork",
-      "  tokenjuice uninstall replit",
-      "  tokenjuice uninstall qwen-code",
-      "  tokenjuice uninstall roo",
-      "  tokenjuice uninstall rovo",
-      "  tokenjuice uninstall ruler",
-      "  tokenjuice uninstall tabby",
-      "  tokenjuice uninstall tabnine",
-      "  tokenjuice uninstall trae",
-      "  tokenjuice uninstall uipath",
-      "  tokenjuice uninstall vscode-copilot",
-      "  tokenjuice uninstall warp",
-      "  tokenjuice uninstall copilot-cli",
-      "  tokenjuice uninstall windsurf",
-      "  tokenjuice uninstall zed",
-      "  tokenjuice uninstall zencoder",
+      ...lifecycleUsage("install", supportedInstallCommands()),
+      ...lifecycleUsage("uninstall", uninstallCommands),
       "  tokenjuice ls",
       "  tokenjuice cat <artifact-id>",
       "  tokenjuice verify [--fixtures]",
       "  tokenjuice discover [file] [--source-command <cmd>] [--tool-name <name>] [--exit-code <n>] [--source <name>] [--by-source]",
-      "  tokenjuice doctor [file|hooks|adal|aether|aictl|ai-memory-protocol|aider|agent-layer|agentinit|agentlink|agentloom|agents-cli|agents-md|agentsge|agentsmesh|amazon-q|amp|ante|antigravity|anywhere-agents|augment|avante|baz|bito|blackbox|blocks|clawdbot|bob|builder|charlie|codex|claude-code|cline|codeant|codebuff|codegen|coder-agents|coderabbit|codebuddy|command-code|continue|copilot-agent|crush|cursor|deepagents|devin|dot-agents|docker-agent|droid|eca|elyra|firebase-studio|forgecode|gemini-cli|gitlab-duo|goose|greptile|grok-build|grok-bot|grok-cli|gptme|jean2|jetbrains-ai|junie|jules|leanctl|kimi|kiro|kilo|localcode|mcp-agent|mini-swe-agent|swe-agent|stagewise|mistral-vibe|mux|novakit|knowns|ona|openhands|open-interpreter|openwebui|pi|pi-go|opencode|opencode-v2|plandex|qodo|qoder|qoder-cli|qoderwork|qwen-code|qwenwork|replit|roo|rovo|ruler|tabby|tabnine|trae|uipath|vscode-copilot|warp|windsurf|zed|zencoder|copilot-cli] [--local] [--pre-tool-use] [--print-instructions] [--source-command <cmd>] [--tool-name <name>] [--exit-code <n>]",
+      `  tokenjuice doctor [file|${[...doctorCommands.keys()].sort().join("|")}] [--local] [--print-instructions] [--source-command <cmd>] [--tool-name <name>] [--exit-code <n>]`,
       "  tokenjuice doctor codex [--local] [--no-omit]",
       "  tokenjuice stats [--timezone local|utc|<iana-timezone>] [--source <name>] [--by-source] [--limit <n>] [--cursor <cursor>]",
     ].join("\n"),
@@ -706,7 +549,7 @@ async function runInstall(args: ParsedArgs): Promise<number> {
     }
   }
 
-  throw new Error("install currently supports: adal, aether, aictl, ai-memory-protocol, aider, agent-layer, agentinit, agentlink, agentloom, agents-cli, agents-md, agentsge, agentsmesh, amazon-q, amp, ante, antigravity, anywhere-agents, augment, avante, baz, bito, blackbox, blocks, clawdbot, bob, builder, charlie, codex, claude-code, cline, codeant, codebuff, codegen, coder-agents, coderabbit, codebuddy, continue, copilot-agent, crush, cursor, deepagents, devin, dot-agents, docker-agent, droid, eca, elyra, firebase-studio, forgecode, gemini-cli, gitlab-duo, goose, greptile, grok-build, grok-bot, gptme, jean2, jetbrains-ai, junie, jules, leanctl, kiro, kilo, knowns, localcode, mcp-agent, mini-swe-agent, swe-agent, stagewise, mistral-vibe, mux, novakit, ona, open-interpreter, openwebui, pi, pi-go, opencode, opencode-v2, plandex, qodo, qoder, qoderwork, replit, qwen-code, roo, rovo, ruler, tabby, tabnine, trae, uipath, vscode-copilot, warp, windsurf, copilot-cli, zed, zencoder");
+  throw new Error(`install currently supports: ${[...supportedInstallCommands().keys()].sort().join(", ")}`);
 }
 
 async function runUninstall(args: ParsedArgs): Promise<number> {
@@ -718,7 +561,7 @@ async function runUninstall(args: ParsedArgs): Promise<number> {
     }
   }
 
-  throw new Error("uninstall currently supports: adal, aether, aictl, ai-memory-protocol, aider, agent-layer, agentinit, agentlink, agentloom, agents-cli, agents-md, agentsge, agentsmesh, amazon-q, amp, ante, antigravity, anywhere-agents, augment, avante, baz, bito, blackbox, blocks, clawdbot, bob, builder, charlie, codex, claude-code, cline, codeant, codebuff, codegen, coder-agents, coderabbit, codebuddy, command-code, continue, copilot-agent, crush, cursor, deepagents, devin, dot-agents, docker-agent, droid, eca, elyra, firebase-studio, forgecode, gitlab-duo, gemini-cli, goose, greptile, grok-build, grok-bot, grok-cli, gptme, jean2, jetbrains-ai, junie, jules, leanctl, kimi, kiro, kilo, knowns, localcode, mcp-agent, mini-swe-agent, swe-agent, stagewise, mistral-vibe, mux, novakit, ona, openhands, open-interpreter, openwebui, pi, pi-go, opencode, opencode-v2, plandex, qodo, qoder, qoderwork, replit, qwen-code, roo, rovo, ruler, tabby, tabnine, trae, uipath, vscode-copilot, warp, windsurf, copilot-cli, zed, zencoder");
+  throw new Error(`uninstall currently supports: ${[...uninstallCommands.keys()].sort().join(", ")}`);
 }
 
 async function runList(args: ParsedArgs): Promise<number> {
@@ -1116,14 +959,20 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return await runClinePreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
     case "cline-post-tool-use":
       return await runClinePostToolUseHook(await readStdin(args.maxInputBytes));
+    case "empryo-pre-tool-use":
+      return await runEmpryoPreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
     case "codebuddy-pre-tool-use":
       return await runCodeBuddyPreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
+    case "zcode-pre-tool-use":
+      return await runZCodePreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
     case "command-code-post-tool-use":
       return await runCommandCodePostToolUseHook(await readStdin(args.maxInputBytes));
     case "cursor-pre-tool-use":
       return await runCursorPreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
     case "devin-pre-tool-use":
       return await runDevinPreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
+    case "codely-cli-before-tool":
+      return await runCodelyCliBeforeToolHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
     case "gemini-cli-before-tool":
       return await runGeminiCliBeforeToolHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
     case "gemini-cli-after-tool":
@@ -1132,6 +981,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return await runGrokCliPostToolUseHook(await readStdin(args.maxInputBytes));
     case "kimi-post-tool-use":
       return await runKimiPostToolUseHook(await readStdin(args.maxInputBytes));
+    case "minimax-code-pre-tool-use":
+      return await runMiniMaxCodePreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
     case "mux-post-tool-use":
       return await runMuxPostToolUseHook();
     case "openhands-post-tool-use":
@@ -1148,6 +999,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return await runCopilotCliPostToolUseHook(await readStdin(args.maxInputBytes));
     case "droid-pre-tool-use":
       return await runDroidPreToolUseHook(await readStdin(args.maxInputBytes), args.wrapLauncher);
+    case "snow-cli-after-tool-call": {
+      const input = await readStdinForCodexHook(args.maxInputBytes);
+      return input === undefined ? 0 : await runSnowCliAfterToolCallHook(input);
+    }
     case "qoder-post-tool-use":
       return await runQoderPostToolUseHook(await readStdin(args.maxInputBytes));
     case "droid-post-tool-use":

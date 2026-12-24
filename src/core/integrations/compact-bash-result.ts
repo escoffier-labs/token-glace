@@ -1,22 +1,23 @@
 import {
   getCommandName,
   getEffectiveCommandArgv,
+  isRawTokenjuiceWrap,
   stripLeadingCdPrefix,
   stripLeadingEnvAssignments,
   tokenizeCommand,
   unwrapShellRunner,
 } from "../command.js";
-import { isTokenjuiceExecutablePath } from "../command-identity.js";
 import { getInspectionCommandSkipReason, getSafeRepositoryInventorySourceArgv, type InspectionCommandPolicy, type InspectionCommandSkipReason } from "../inventory-safety.js";
 import { readNoOmissionFromEnv } from "../env.js";
-import { shouldRecordStats, storeArtifact } from "../artifacts.js";
+import { shouldRecordStats, storeArtifact, tryStoreArtifactMetadata } from "../artifacts.js";
 import { reduceExecution } from "../reduce.js";
+import { countTextChars, stripAnsi } from "../text.js";
 import { getCompactionSkipReason, type RewritePolicyOptions } from "./rewrite-policy.js";
 
 import type { CompactResult, ReduceOptions, ToolExecutionInput } from "../../types.js";
 
 export type CompactBashResultInput = {
-  source: "hermes" | "copilot-sdk" | "langchain" | "mastra" | "fastmcp" | "claude-code" | "cline" | "codex" | "command-code" | "copilot-agent" | "copilot-cli" | "deepseek-harness" | "droid" | "gemini-cli" | "grok-cli" | "kimi" | "mux" | "openclaw" | "openhands" | "opencode" | "pi" | "qoder" | "qwen-code";
+  source: "snow-cli" | "hermes" | "copilot-sdk" | "langchain" | "mastra" | "mimo-code" | "fastmcp" | "claude-code" | "cline" | "codex" | "command-code" | "copilot-agent" | "copilot-cli" | "deepseek-harness" | "deveco" | "droid" | "gemini-cli" | "grok-cli" | "kimi" | "mux" | "openclaw" | "openhanako" | "openhands" | "opencode" | "omp" | "omo" | "pi" | "qoder" | "qwen-code";
   command: string;
   cwd?: string;
   visibleText: string;
@@ -25,7 +26,6 @@ export type CompactBashResultInput = {
   maxInlineChars?: number;
   noOmit?: boolean;
   allowOmit?: boolean;
-  storeRaw?: boolean;
   recordStats?: boolean;
   storeDir?: string;
   metadata?: Record<string, unknown>;
@@ -33,7 +33,11 @@ export type CompactBashResultInput = {
   /** @deprecated use inspectionPolicy instead. */
   skipInspectionCommands?: boolean;
   skipCommandNames?: readonly string[];
-} & RewritePolicyOptions;
+} & RewritePolicyOptions & (
+  | { storeRaw?: boolean; renderDeliveredText?: never }
+  // Only for hosts whose final text doesn't depend on a newly stored raw artifact.
+  | { storeRaw?: false; renderDeliveredText: (result: CompactResult) => string }
+);
 
 type CompactBashResultKeepReason =
   | "raw-bypass"
@@ -59,6 +63,7 @@ export type CompactBashResultOutput =
       rawText: string;
       usedTrustedFullText: boolean;
       result: CompactResult;
+      delivery?: { text: string; stats: CompactResult["stats"] };
     };
 
 function resolveInspectionPolicy(input: CompactBashResultInput): InspectionCommandPolicy {
@@ -245,18 +250,7 @@ function commandRequestsRawBypass(command: string): boolean {
       argv = getEffectiveCommandArgv({ command: shellBody });
       continue;
     }
-    const name = getCommandName(argv)?.toLowerCase();
-    const wrapIndex = isTokenjuiceExecutablePath(argv[0] ?? "")
-      ? 1
-      : name && /^node(?:\.exe)?$/u.test(name) && argv[1]?.endsWith(".js") && /token(?:juice|-glace)/u.test(argv[1])
-        ? 2
-        : -1;
-    if (wrapIndex !== -1 && argv[wrapIndex] === "wrap") {
-      const end = argv.indexOf("--", wrapIndex + 1);
-      if (end === -1) return false;
-      const options = argv.slice(wrapIndex + 1, end);
-      return options.includes("--raw") || options.includes("--full");
-    }
+    if (isRawTokenjuiceWrap(argv)) return true;
     const wrapped = getWrappedCommandArgv(argv);
     if (!wrapped?.length) return false;
     argv = wrapped;
@@ -328,17 +322,31 @@ export async function compactBashResult(input: CompactBashResultInput): Promise<
     ...(typeof input.cwd === "string" && input.cwd.trim() ? { cwd: input.cwd } : {}),
     ...(typeof input.maxInlineChars === "number" ? { maxInlineChars: input.maxInlineChars } : {}),
     ...(input.noOmit || (!input.allowOmit && readNoOmissionFromEnv()) ? { noOmit: true } : {}),
-    // store:true inside reduceExecution writes before this function can keep the output, so a
-    // storeRaw caller stores below, only after the rewrite decision. A keep from a storeRaw
-    // caller then leaves no raw file and no stats entry: recordStats stays off for that call
-    // as well. Callers without storeRaw keep the stats policy unchanged: an explicit
-    // input.recordStats wins, otherwise stats are on unless TOKENJUICE_STATS disables them.
-    recordStats: input.storeRaw ? false : recordStats,
+    // Defer writes when the decision or renderer determines what gets delivered.
+    recordStats: !input.storeRaw && !input.renderDeliveredText && recordStats,
     ...(storeDir ? { storeDir } : {}),
   };
 
   const result = await reduceExecution(executionInput, options);
-  const skipReason = getCompactionSkipReason(command, rawText, result, input);
+  const bodySkipReason = getCompactionSkipReason(command, rawText, result, input);
+  const renderedText = bodySkipReason ? undefined : input.renderDeliveredText?.(result);
+  const rawChars = result.stats.rawChars;
+  const reducedChars = renderedText === undefined ? 0 : countTextChars(stripAnsi(renderedText));
+  const delivery = renderedText === undefined ? undefined : {
+    text: renderedText,
+    stats: { rawChars, reducedChars, ratio: rawChars === 0 ? 1 : reducedChars / rawChars },
+  };
+  const skipReason = delivery
+    ? getCompactionSkipReason(command, rawText, { ...result, inlineText: delivery.text, stats: delivery.stats }, input)
+    : bodySkipReason;
+  if (input.renderDeliveredText && recordStats) {
+    await tryStoreArtifactMetadata({
+      input: executionInput,
+      rawText,
+      classification: result.classification,
+      stats: !skipReason && delivery ? delivery.stats : { rawChars, reducedChars: rawChars, ratio: 1 },
+    }, storeDir);
+  }
   if (skipReason) {
     return {
       action: "keep",
@@ -355,6 +363,7 @@ export async function compactBashResult(input: CompactBashResultInput): Promise<
       rawText,
       usedTrustedFullText,
       result,
+      ...(delivery ? { delivery } : {}),
     };
   }
 

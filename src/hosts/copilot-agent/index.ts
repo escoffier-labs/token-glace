@@ -1,7 +1,7 @@
 import { readdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-import { inspectTokenjuiceHookCommand, type HookCommandDoctorReport } from "../shared/hook-command-doctor.js";
+import { inspectInstalledHookCommand, type HookCommandDoctorReport } from "../shared/hook-command-doctor.js";
 import { readPositiveIntegerEnv } from "../../core/env.js";
 import { findGitRoot } from "../shared/project-root.js";
 
@@ -12,10 +12,10 @@ import {
   type TokenjuiceHookCommandOptions,
 } from "../shared/host-command.js";
 import {
-  ensureHooksDir,
   isRecord,
-  loadCopilotHooksConfigWithBackup,
+  loadHooksForInstall,
   readCopilotHooksConfig,
+  sanitizeCopilotHooksConfig,
   writeCopilotHooksConfigAtomic,
   type CopilotHooksConfig,
 } from "../shared/hooks-json-file.js";
@@ -290,7 +290,7 @@ export async function installCopilotAgentHook(
   options: CopilotAgentHookCommandOptions = {},
 ): Promise<InstallCopilotAgentHookResult> {
   const resolvedHooksPath = hooksPath ?? await getDefaultHooksPath(options, true);
-  const { config, backupPath } = await loadCopilotHooksConfigWithBackup(resolvedHooksPath, "copilot-agent");
+  const { config, save } = await loadHooksForInstall(resolvedHooksPath, "copilot-agent hooks", sanitizeCopilotHooksConfig);
   const command = await buildCopilotAgentHookCommand(options);
   removeTokenjuiceCopilotAgentHooks(config);
   const retained = getPostToolUseHooks(config);
@@ -302,8 +302,7 @@ export async function installCopilotAgentHook(
     config.version = 1;
   }
 
-  await ensureHooksDir(dirname(resolvedHooksPath));
-  await writeCopilotHooksConfigAtomic(resolvedHooksPath, config);
+  const backupPath = await save();
   await uninstallStrayCopilotAgentHookFiles(dirname(resolvedHooksPath), resolvedHooksPath);
 
   return {
@@ -402,11 +401,7 @@ export async function doctorCopilotAgentHook(
     };
   }
 
-  const inspection = await inspectTokenjuiceHookCommand({ command: detectedCommand });
-  const checkedPaths = inspection.checkedPaths;
-  const missingPaths = checkedPaths.filter(path => inspection.missingPaths.includes(path) || inspection.nonExecutablePaths.includes(path));
-
-  const issues: string[] = [];
+  const { checkedPaths, missingPaths, issues } = await inspectInstalledHookCommand(detectedCommand, "copilot-agent");
   issues.push(...collectTokenjuiceHookTimeoutWarnings(config, fixCommand));
   issues.push(...misplacedIssues);
   if (detectedCommand !== expectedCommand) {

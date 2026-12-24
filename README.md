@@ -41,7 +41,7 @@ token-glace wrap --raw -- pnpm test       # same command, full output
 token-glace install claude-code           # wire it into a client
 ```
 
-The catalog has 117 entries across CLI harnesses, editors, desktop clients, and frameworks. Claude Code, Codex CLI, Cursor, GitHub Copilot CLI, OpenClaw, OpenCode, and pi get first-class wiring. The rest use guidance files, plugins, or explicit wrapping. See the [integration catalog](docs/integrations.md#harness-and-framework-catalog) for each setup command.
+The catalog has 138 entries across CLI harnesses, editors, desktop clients, and frameworks. Claude Code, Codex CLI, Cursor, GitHub Copilot CLI, OpenClaw, OpenCode, and pi get first-class wiring. The rest use guidance files, plugins, or explicit wrapping. See the [integration catalog](docs/integrations.md#harness-and-framework-catalog) for each setup command.
 
 ### Install from source
 

@@ -17,7 +17,7 @@ const home = join(root, "home");
 const project = join(root, "project");
 const configDir = join(home, ".copilot");
 const env = {
-  PATH: `${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+  PATH: `${join(root, "bin")}:${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
   HOME: home,
   COPILOT_HOME: configDir,
   COPILOT_OFFLINE: "true",
@@ -41,9 +41,9 @@ const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 const cases = [
   { id: "listing", command: "find fixtures -type f" },
   { id: "exact", command: "cat exact.txt" },
-  { id: "wrapped", command: `${quote(process.execPath)} ${quote(cli)} wrap -- find fixtures -type f` },
-  { id: "raw", command: `${quote(process.execPath)} ${quote(cli)} wrap --raw -- find fixtures -type f` },
-  { id: "failure", command: `${quote(process.execPath)} -e ${quote("process.stdout.write(Array.from({ length: 80 }, (_, i) => 'failure-' + i).join('\\n') + '\\n'); process.stderr.write('failure-stderr\\n'); process.exit(7)")}` },
+  { id: "wrapped", command: "tokenjuice wrap -- find fixtures -type f" },
+  { id: "raw", command: "tokenjuice wrap --raw -- find fixtures -type f" },
+  { id: "failure", command: `node -e ${quote("process.stdout.write(Array.from({ length: 80 }, (_, i) => 'failure-' + i).join('\\n') + '\\n'); process.stderr.write('failure-stderr\\n'); process.exit(7)")}` },
 ];
 function textContent(content) {
   if (typeof content === "string") return content;
@@ -76,6 +76,7 @@ const server = createServer(async (request, response) => {
       assert.ok(modelRequests <= cases.length + 2, "host must make progress through the fixture tools");
       // Follow the host's returned tool-call IDs rather than assuming fixture IDs survive.
       const calls = new Map();
+      const delivered = [];
       for (const message of payload.messages ?? []) {
         for (const call of message.tool_calls ?? []) {
           if (!["bash"].includes(call.function?.name)) continue;
@@ -86,9 +87,14 @@ const server = createServer(async (request, response) => {
       }
       for (const message of payload.messages ?? []) {
         if (message.role === "tool" && calls.has(message.tool_call_id)) {
-          observed.set(calls.get(message.tool_call_id), textContent(message.content));
+          const id = calls.get(message.tool_call_id);
+          delivered.push(id);
+          const value = textContent(message.content);
+          if (observed.has(id)) assert.equal(value, observed.get(id), "changed earlier result for " + id);
+          else observed.set(id, value);
         }
       }
+      assert.deepEqual(delivered, cases.slice(0, modelRequests - 1).map((item) => item.id), "host must deliver each tool result once in order");
     }
     const next = hasExecute ? cases.find((item) => !observed.has(item.id)) : undefined;
     const delta = next
@@ -118,8 +124,8 @@ async function session({ trustFolder = adapter === "copilot-agent" } = {}) {
   const result = await run(host, [
     ...(trustFolder ? ["--trust-folder"] : []),
     "--output-format", "json", "--model", "fixture/fixture", "--no-auto-update", "--disable-builtin-mcps",
-    "--no-custom-instructions", "--no-ask-user", "--allow-all-tools", "--add-dir", dirname(process.execPath),
-    "--add-dir", dirname(cli), "--prompt", "Run the disposable fixture shell tools.",
+    "--no-custom-instructions", "--no-ask-user", "--allow-all-tools",
+    "--prompt", "Run the disposable fixture shell tools.",
   ]);
 
   assert.ifError(serverError);
@@ -155,7 +161,18 @@ function assertSameFailureOutput(actual, expected) {
   );
 }
 
+function assertBaseline(actual, baseline, phase) {
+  for (const { id } of cases) {
+    if (id === "failure") assertSameFailureOutput(actual.get(id), baseline.get(id));
+    else assert.equal(actual.get(id), baseline.get(id), phase + ": " + id);
+  }
+}
+
 try {
+  // Adding the Node or CLI directory to a trusted workspace can load unrelated repository hooks.
+  await mkdir(join(root, "bin"));
+  await writeFile(join(root, "bin", "tokenjuice"),
+    `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(cli)} "$@"\n`, { mode: 0o755 });
   await mkdir(configDir, { recursive: true });
   await mkdir(env.TMPDIR, { recursive: true });
   await mkdir(join(project, "fixtures"), { recursive: true });
@@ -169,13 +186,14 @@ try {
     models: [{ id: "fixture", provider: "fixture", maxPromptTokens: 128000, maxOutputTokens: 4096 }],
   }));
   const version = (await run(host, ["--version"])).stdout.split("\n")[0].trim();
-  assert.equal(version, "GitHub Copilot CLI 1.0.105.");
+  assert.equal(version, "GitHub Copilot CLI 1.0.129.");
   if (adapter === "copilot-agent") await run("git", ["init", "--quiet"]);
   const baseline = await session();
   await run(process.execPath, [cli, "install", adapter, "--local"]);
   const hooksPath = adapter === "copilot-agent" ? join(project, ".github", "hooks", "tokenjuice-agent.json")
     : join(configDir, "hooks", "tokenjuice-cli.json");
-  const hooks = JSON.parse(await readFile(hooksPath, "utf8"));
+  const originalHooks = await readFile(hooksPath, "utf8");
+  const hooks = JSON.parse(originalHooks);
   if (adapter === "copilot-cli") assert.equal(hooks.hooks.postToolUse[0].matcher, "bash");
   else assert.equal(hooks.hooks.postToolUse[0].bash, hooks.hooks.postToolUse[0].command);
   const originalCommand = hooks.hooks.postToolUse[0].command;
@@ -193,10 +211,7 @@ process.stdout.write(output);
   await writeFile(hooksPath, JSON.stringify(hooks));
   if (adapter === "copilot-agent") {
     const untrusted = await session({ trustFolder: false });
-    for (const { id } of cases) {
-      if (id === "failure") assertSameFailureOutput(untrusted.get(id), baseline.get(id));
-      else assert.equal(untrusted.get(id), baseline.get(id), "untrusted repository hooks must not execute");
-    }
+    assertBaseline(untrusted, baseline, "untrusted repository");
     await assert.rejects(readFile(receipt), { code: "ENOENT" });
   }
   const installed = await session();
@@ -212,7 +227,7 @@ process.stdout.write(output);
   const entries = shellResult(baseline.get("listing")).output.split("\n");
   assert.equal(entries.length, 80);
   assert.deepEqual(new Set(entries), new Set(Array.from({ length: 80 }, (_, i) => `fixtures/example-${i}.json`)));
-  assert.equal(shellResult(baseline.get("exact")).output, exact.trim());
+  assert.equal(shellResult(baseline.get("exact")).output, exact.trimEnd());
   assert.equal(shellResult(baseline.get("raw")).output, shellResult(baseline.get("listing")).output);
   assert.ok(installed.get("listing").length < baseline.get("listing").length);
   assert.match(installed.get("listing"), /^80 matches\n/u);
@@ -223,7 +238,13 @@ process.stdout.write(output);
   const failed = baseline.get("failure");
   assert.ok(failed.includes(Array.from({ length: 80 }, (_, i) => `failure-${i}`).join("\n")));
   assert.ok(failed.includes("failure-stderr"));
-  process.stdout.write(`${JSON.stringify({ ok: true, host: "copilot-cli", adapter, version, modelRequestsPerSession: modelRequests })}\n`);
+  // Remove the disposable receipt probe before asking the CLI to remove its own hook.
+  await writeFile(hooksPath, originalHooks);
+  const removed = JSON.parse((await run(process.execPath, [cli, "uninstall", adapter, "--format", "json"])).stdout);
+  assert.equal(removed.removed, 1);
+  assertBaseline(await session(), baseline, "after uninstall");
+  const sessions = adapter === "copilot-agent" ? 4 : 3;
+  process.stdout.write(`${JSON.stringify({ ok: true, host: "copilot-cli", adapter, version, sessions, modelRequestsPerSession: modelRequests })}\n`);
 
 } finally {
   server.closeAllConnections();

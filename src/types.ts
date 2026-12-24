@@ -31,8 +31,13 @@ type RuleOutputMatch = {
 
 type RuleMatch = {
   toolNames?: string[];
+  java?: {
+    mainClasses?: string[];
+    jarNames?: string[];
+  };
   argv0?: string[];
   gitSubcommands?: string[];
+  argvPrefixes?: string[][];
   argvIncludes?: string[][];
   argvIncludesAny?: string[][];
   commandIncludes?: string[];
@@ -42,6 +47,7 @@ type RuleMatch = {
 type RuleFilters = {
   skipPatterns?: string[];
   keepPatterns?: string[];
+  keepOnOverflow?: string[];
 };
 
 type RuleTransforms = {
@@ -71,6 +77,13 @@ export type JsonRule = {
   matchOutput?: RuleOutputMatch[];
   counterSource?: "postKeep" | "preKeep";
   match: RuleMatch;
+  passthrough?: {
+    unlessSuccessful?: boolean;
+    unlessOutputMatches?: string;
+    unlessEveryLineMatches?: string[];
+    flags?: string[];
+    outputPatterns?: string[];
+  };
   filters?: RuleFilters;
   transforms?: RuleTransforms;
   summarize?: RuleSummarize;
@@ -85,8 +98,12 @@ export type CompiledRule = {
   source: RuleOrigin;
   path: string;
   compiled: {
+    requiredOutputPattern?: RegExp;
+    allowedLinePatterns?: RegExp[];
+    passthroughPatterns?: RegExp[];
     skipPatterns: RegExp[];
     keepPatterns: RegExp[];
+    keepOnOverflow?: RegExp[];
     counters: Array<{
       name: string;
       pattern: RegExp;
@@ -253,6 +270,8 @@ export type WrapOptions = {
 export type WrapResult = {
   result: CompactResult;
   exitCode: number;
+  /** The observed termination signal, if the child did not exit normally. */
+  signal?: NodeJS.Signals;
   stdout: string;
   stderr: string;
 };

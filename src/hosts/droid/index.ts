@@ -8,7 +8,7 @@ import { type HookCommandDoctorReport, buildHookCommandDoctorFields } from "../s
 import { writeEmptyHookJsonLine, writeHookJsonLine } from "../shared/hook-output.js";
 import { type HooksSettings as FactorySettings, isRecord, sanitizeHooksSettings as sanitizeFactorySettings } from "../shared/hooks-json-file.js";
 import { buildWrapLauncherHookCommand, buildWrappedCommand, commandAlreadyWrapped, resolveHostShell } from "../shared/pre-tool-wrap.js";
-import { type SettingsFile, parseSettingsJson, readSettingsFile, writeSettingsFile } from "../shared/settings-file.js";
+import { type SettingsFile, parseSettingsJson, readSettingsFile, writeChangedSettingsFile, writeSettingsFile } from "../shared/settings-file.js";
 
 export type DroidHookCommandOptions = TokenjuiceHookCommandOptions;
 
@@ -132,7 +132,7 @@ export async function installDroidHook(
   const command = await buildWrapLauncherHookCommand({ ...options, subcommand: TOKENJUICE_DROID_SUBCOMMAND, hostName: "droid" });
   removeTokenjuiceDroidHooks(config);
   config.hooks.PreToolUse = [...getHookGroups(config, "PreToolUse"), createDroidPreToolUseHook(command)];
-  const backupPath = await writeSettingsFile(settings, serializeFactorySettings(config, settingsPath), "replace");
+  const backupPath = await writeChangedSettingsFile(settings, serializeFactorySettings(config, settingsPath));
   return {
     settingsPath,
     ...(backupPath ? { backupPath } : {}),

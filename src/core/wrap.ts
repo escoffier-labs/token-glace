@@ -99,7 +99,7 @@ export async function runWrappedCommand(argv: string[], opts: WrapOptions = {}):
     });
 
     child.on("error", reject);
-    child.on("close", async (code) => {
+    child.on("close", async (code, signal) => {
       try {
         const input: ToolExecutionInput = {
           toolName: "exec",
@@ -108,7 +108,7 @@ export async function runWrappedCommand(argv: string[], opts: WrapOptions = {}):
           stdout: stdout.text,
           stderr: stderr.text,
           combinedText: combined.text,
-          exitCode: code ?? 1,
+          ...(code === null ? {} : { exitCode: code }),
           metadata: {
             ...(opts.source ? { source: opts.source } : {}),
             tokenjuiceCaptureTruncated: combined.truncated,
@@ -117,7 +117,7 @@ export async function runWrappedCommand(argv: string[], opts: WrapOptions = {}):
         const belowMinReduce = typeof opts.minReduceChars === "number"
           && opts.minReduceChars > 0
           && combined.text.length <= opts.minReduceChars;
-        const raw = opts.raw === true || belowMinReduce || (opts.keepFailures === true && code !== 0);
+        const raw = opts.raw === true || code === null || belowMinReduce || (opts.keepFailures === true && code !== 0);
         const reduced = await reduceExecution(
           input,
           {
@@ -133,7 +133,7 @@ export async function runWrappedCommand(argv: string[], opts: WrapOptions = {}):
           const result = { ...reduced, ...(combined.truncated ? { captureTruncated: true } : {}), ...(ref ? { rawRef: ref } : {}) };
           if (!opts.includeCompactionNotice) return result;
           const decorated = decorateWrapInlineText(result, raw);
-          const candidate = raw || (stderr.text.length === 0 && decorated === stdout.text)
+          const candidate = raw || decorated === combined.text
             ? decorated
             : `${decorated}\n`;
           const keepRaw = result.compaction?.authoritative
@@ -178,6 +178,7 @@ export async function runWrappedCommand(argv: string[], opts: WrapOptions = {}):
         resolve({
           result,
           exitCode: code ?? 1,
+          ...(signal ? { signal } : {}),
           stdout: stdout.text,
           stderr: stderr.text,
         });

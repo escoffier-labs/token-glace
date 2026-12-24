@@ -7,7 +7,8 @@ import {
   buildTokenjuiceGuidanceBullets,
   TOKENJUICE_WRAP_COMMAND,
 } from "../shared/instruction-guidance.js";
-import { readInstructionFile, removeInstructionFile, writeInstructionFile } from "../shared/instruction-file.js";
+import { readInstructionFile } from "../shared/instruction-file.js";
+import { installDedicatedInstruction, uninstallDedicatedInstruction } from "../shared/dedicated-instruction.js";
 import {
   type PathDoctorReport,
   buildInstructionDoctorReportFields,
@@ -33,7 +34,7 @@ export type AgentsGeDoctorReport = PathDoctorReport<"rulePath">;
 const TOKENJUICE_AGENTSGE_FIX_COMMAND = "tokenjuice install agentsge";
 const TOKENJUICE_AGENTSGE_RULE_MARKER = "tokenjuice terminal output compaction";
 const TOKENJUICE_AGENTSGE_ADVISORY =
-  "agents.ge support is beta and rule-based; run `agents sync` after install so generated agent entrypoints receive the rule.";
+  "Run `agents sync` to refresh entrypoints. Agents must read .agents/rules/ to see this rule.";
 
 const resolveProjectDir = createProjectDirResolver("AGENTSGE_PROJECT_DIR");
 
@@ -45,9 +46,9 @@ const TOKENJUICE_AGENTSGE_RULE = [
   "# tokenjuice terminal output compaction",
   "",
   ...buildTokenjuiceGuidanceBullets({
-    wrapBullet: `- When agents.ge syncs this rule into coding-agent entrypoints, prefer \`${TOKENJUICE_WRAP_COMMAND}\` for terminal commands likely to produce long output.`,
+    wrapBullet: `- When following this project’s agents.ge rules, prefer \`${TOKENJUICE_WRAP_COMMAND}\` for terminal commands likely to produce long output.`,
   }),
-  "- After editing this source rule, run `agents sync` so generated agent entrypoints receive the updated guidance.",
+  "- Run `agents sync` to refresh the entrypoints that tell agents to read .agents/rules/.",
   "",
 ].join("\n");
 
@@ -56,11 +57,7 @@ export async function installAgentsGeRule(
   options: AgentsGeRuleOptions = {},
 ): Promise<InstallAgentsGeRuleResult> {
   const resolvedRulePath = rulePath ?? (await getDefaultRulePath(options));
-  const existing = await readInstructionFile(resolvedRulePath);
-  if (existing.exists && existing.text === TOKENJUICE_AGENTSGE_RULE) {
-    return { rulePath: resolvedRulePath };
-  }
-  const result = await writeInstructionFile(resolvedRulePath, TOKENJUICE_AGENTSGE_RULE);
+  const result = await installDedicatedInstruction(resolvedRulePath, TOKENJUICE_AGENTSGE_RULE);
   return {
     rulePath: result.filePath,
     ...(result.backupPath ? { backupPath: result.backupPath } : {}),
@@ -72,7 +69,7 @@ export async function uninstallAgentsGeRule(
   options: AgentsGeRuleOptions = {},
 ): Promise<UninstallAgentsGeRuleResult> {
   const resolvedRulePath = rulePath ?? (await getDefaultRulePath(options));
-  const result = await removeInstructionFile(resolvedRulePath);
+  const result = await uninstallDedicatedInstruction(resolvedRulePath, TOKENJUICE_AGENTSGE_RULE);
   return { rulePath: result.filePath, removed: result.removed };
 }
 

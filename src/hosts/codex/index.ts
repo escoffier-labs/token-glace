@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import packageJson from "../../../package.json" with { type: "json" };
 
+import { findAvailableBackupPath, pathEntryExists } from "../shared/instruction-file.js";
 import { readJsonHooksConfig } from "../shared/hooks-json-file.js";
-import { stripLeadingCdPrefix } from "../../core/command.js";
+import { isRawTokenjuiceWrap, stripLeadingCdPrefix } from "../../core/command.js";
 import { getTelemetryCommandFamily, shouldRecordStats, storeArtifact, tryStoreArtifactMetadata } from "../../core/artifacts.js";
 import { appendBoundedJsonl } from "../../core/bounded-jsonl.js";
 import type { CompactionMetadata } from "../../core/compaction-metadata.js";
@@ -14,9 +15,15 @@ import { readPositiveIntegerEnv, readNoOmissionFromEnv } from "../../core/env.js
 import { compactBashResult, getOutputAwareInspectionSkipReason } from "../../core/integrations/compact-bash-result.js";
 import { classifyOnly } from "../../core/reduce.js";
 import { countTextChars, sliceTextChars, stripAnsi } from "../../core/text.js";
-import { isNodeExecutablePath, parseShellWords } from "../shared/hook-command.js";
+import { parseShellWords } from "../shared/hook-command.js";
 import { buildTokenjuiceHookCommand, resolveCommandFromPath } from "../shared/host-command.js";
-import { inspectTokenjuiceHookCommand, type HookCommandPackageVersionMismatch, type HookCommandRuntimeMismatch } from "../shared/hook-command-doctor.js";
+import {
+  extractHomebrewCellarVersion,
+  hasHomebrewTokenjuicePin,
+  inspectTokenjuiceHookCommand,
+  type HookCommandPackageVersionMismatch,
+  type HookCommandRuntimeMismatch,
+} from "../shared/hook-command-doctor.js";
 
 import type { ToolExecutionInput } from "../../types.js";
 
@@ -655,16 +662,13 @@ function sanitizeHooksConfig(raw: unknown): CodexHooksConfig {
 
 async function loadHooksConfig(hooksPath: string): Promise<{
   config: CodexHooksConfig;
-  backupPath?: string;
   sourceText?: string;
 }> {
   try {
     const rawText = await readFile(hooksPath, "utf8");
     const parsed = JSON.parse(rawText) as unknown;
     const config = sanitizeHooksConfig(parsed);
-    const backupPath = `${hooksPath}.bak`;
-    await writeFile(backupPath, rawText, "utf8");
-    return { config, backupPath, sourceText: rawText };
+    return { config, sourceText: rawText };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return { config: { hooks: {} } };
@@ -742,6 +746,10 @@ async function runCodexHooksRenderer(
 }
 
 async function assertStandaloneHooksTarget(hooksPath: string): Promise<void> {
+  const fragment = join(dirname(hooksPath), "hooks.d", `${CODEX_HOOK_INTEGRATION_ID}.json`);
+  if (await pathEntryExists(fragment)) {
+    throw new Error(`Codex hook registered in ${fragment}. Please restore codex-hooks on PATH and retry`);
+  }
   try {
     if ((await lstat(hooksPath)).isSymbolicLink()) {
       throw new Error(
@@ -773,13 +781,23 @@ async function writeStandaloneHooksConfig(
   hooksPath: string,
   config: CodexHooksConfig,
   sourceText: string | undefined,
-): Promise<void> {
+): Promise<string | undefined> {
+  const text = `${JSON.stringify(config, null, 2)}\n`;
+  if (text === sourceText) return undefined;
   await mkdir(dirname(hooksPath), { recursive: true });
   const tempPath = `${hooksPath}.tmp.${process.pid}-${randomUUID()}`;
   try {
-    await writeFile(tempPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    await writeFile(tempPath, text, { encoding: "utf8", mode: 0o600 });
+    let backupPath: string | undefined;
+    if (sourceText !== undefined) {
+      await assertHooksSourceUnchanged(hooksPath, sourceText);
+      backupPath = await findAvailableBackupPath(hooksPath);
+      await writeFile(backupPath, sourceText, { encoding: "utf8", mode: 0o600, flag: "wx" });
+    }
+    await assertStandaloneHooksTarget(hooksPath);
     await assertHooksSourceUnchanged(hooksPath, sourceText);
     await rename(tempPath, hooksPath);
+    return backupPath;
   } finally {
     await rm(tempPath, { force: true });
   }
@@ -787,49 +805,6 @@ async function writeStandaloneHooksConfig(
 
 async function readHooksConfig(hooksPath: string): Promise<{ config: CodexHooksConfig; exists: boolean }> {
   return readJsonHooksConfig(hooksPath, "codex hooks", sanitizeHooksConfig, { hooks: {} });
-}
-
-function isTokenjuiceExecutableArg(value: string | undefined): boolean {
-  if (!value) {
-    return false;
-  }
-
-  const normalized = value.replace(/\\/gu, "/");
-  return normalized === "tokenjuice"
-    || normalized.endsWith("/tokenjuice")
-    || normalized.endsWith("/tokenjuice.exe")
-    || normalized.endsWith("/tokenjuice.cmd")
-    || normalized.endsWith("/tokenjuice.bat");
-}
-
-function commandRequestsTokenjuiceRawBypass(command: string): boolean {
-  const argv = parseShellWords(stripLeadingCdPrefix(command));
-  if (argv.length < 3) {
-    return false;
-  }
-
-  const first = argv[0];
-  const second = argv[1];
-  let wrapIndex = -1;
-  if (isTokenjuiceExecutableArg(first)) {
-    wrapIndex = 1;
-  } else if (
-    typeof first === "string"
-    && isNodeExecutablePath(first)
-    && typeof second === "string"
-    && second.endsWith(".js")
-    && argv.slice(1).some((part) => part.includes("tokenjuice"))
-  ) {
-    wrapIndex = 2;
-  }
-
-  if (wrapIndex === -1 || argv[wrapIndex] !== "wrap") {
-    return false;
-  }
-
-  const optionEndIndex = argv.indexOf("--", wrapIndex + 1);
-  const optionArgs = argv.slice(wrapIndex + 1, optionEndIndex === -1 ? undefined : optionEndIndex);
-  return optionArgs.includes("--raw") || optionArgs.includes("--full");
 }
 
 function buildCodexFeedback(
@@ -1033,13 +1008,13 @@ export async function installCodexHook(
   }
 
   await assertStandaloneHooksTarget(hooksPath);
-  const { config, backupPath, sourceText } = await loadHooksConfig(hooksPath);
+  const { config, sourceText } = await loadHooksConfig(hooksPath);
   const postToolUse = config.hooks.PostToolUse ?? [];
   const { retained } = splitTokenjuiceCodexHooks(postToolUse);
   retained.push(createTokenjuiceCodexHook(command));
   config.hooks.PostToolUse = retained;
 
-  await writeStandaloneHooksConfig(hooksPath, config, sourceText);
+  const backupPath = await writeStandaloneHooksConfig(hooksPath, config, sourceText);
 
   const featureFlag = await inspectCodexHooksFeatureFlag(options.featureFlagConfigPath);
 
@@ -1074,7 +1049,7 @@ export async function uninstallCodexHook(
   }
 
   await assertStandaloneHooksTarget(hooksPath);
-  const { config, backupPath, sourceText } = await loadHooksConfig(hooksPath);
+  const { config, sourceText } = await loadHooksConfig(hooksPath);
   const postToolUse = config.hooks.PostToolUse ?? [];
   const { retained, removed } = splitTokenjuiceCodexHooks(postToolUse);
 
@@ -1084,7 +1059,7 @@ export async function uninstallCodexHook(
     delete config.hooks.PostToolUse;
   }
 
-  await writeStandaloneHooksConfig(hooksPath, config, sourceText);
+  const backupPath = removed ? await writeStandaloneHooksConfig(hooksPath, config, sourceText) : undefined;
 
   return {
     hooksPath,
@@ -1179,7 +1154,7 @@ export async function doctorCodexHook(
     );
   }
   if (commandMismatch) {
-    if (detectedCommands.some((entry) => entry.command.includes("/Cellar/"))) {
+    if (detectedCommands.some((entry) => entry.command !== expectedCommand && hasHomebrewTokenjuicePin(entry.command))) {
       issues.push("configured Codex hook is pinned to a versioned Homebrew Cellar path");
     } else {
       issues.push("configured Codex hook command does not match the current recommended command");
@@ -1197,9 +1172,11 @@ export async function doctorCodexHook(
     );
   }
   for (const mismatch of packageVersionMismatches) {
+    const homebrew = extractHomebrewCellarVersion(mismatch.resolvedPath);
     issues.push(
-      `configured Codex hook launcher resolves to Homebrew tokenjuice ${mismatch.resolvedVersion}, but this tokenjuice is ${mismatch.expectedVersion}`,
+      `configured Codex hook launcher resolves to ${homebrew ? "Homebrew " : ""}tokenjuice ${mismatch.resolvedVersion}, but this tokenjuice is ${mismatch.expectedVersion}`,
     );
+    if (!homebrew) continue;
     fixCommand = commandMismatch
       ? `brew upgrade tokenjuice && ${installFixCommand}`
       : "brew upgrade tokenjuice";
@@ -1251,29 +1228,23 @@ async function writeHookDebug(record: Record<string, unknown>): Promise<void> {
   try {
     const codexHome = getCodexHome();
     const debugPath = join(codexHome, CODEX_HOOK_LAST_LOG);
+    const { command, ...details } = record;
+    const commandFamily = typeof command === "string" ? getTelemetryCommandFamily({ command }) : undefined;
     const enrichedRecord: Record<string, unknown> & { eventId: string } = {
       eventId: randomUUID(),
       timestamp: new Date().toISOString(),
       tokenjuiceVersion: packageJson.version,
       hookCommandPath: process.argv[1],
-      ...record,
+      ...details,
+      ...(commandFamily ? { commandFamily } : {}),
     };
     await mkdir(dirname(debugPath), { recursive: true });
-    await writeFile(debugPath, `${JSON.stringify(enrichedRecord, null, 2)}\n`, "utf8");
-    const historyRecord = { ...enrichedRecord };
-    if (typeof historyRecord.command === "string") {
-      const command = historyRecord.command;
-      delete historyRecord.command;
-      const commandFamily = getTelemetryCommandFamily({ command });
-      if (commandFamily) {
-        historyRecord.commandFamily = commandFamily;
-      }
-    }
+    await writeFile(debugPath, `${JSON.stringify(enrichedRecord, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
     await appendBoundedJsonl(
       join(codexHome, CODEX_HOOK_HISTORY_DIRECTORY),
       CODEX_HOOK_HISTORY_PREFIX,
       enrichedRecord.eventId,
-      historyRecord,
+      enrichedRecord,
     );
   } catch {
     // A diagnostic side effect must never turn an otherwise optional hook into a failed tool call.
@@ -1425,7 +1396,7 @@ export async function runCodexPostToolUseHook(
     return 0;
   }
 
-  if (commandRequestsTokenjuiceRawBypass(command)) {
+  if (isRawTokenjuiceWrap(parseShellWords(stripLeadingCdPrefix(command)))) {
     await recordImmediateHookStats(executionInput, combinedText, storeRaw);
     const stats = buildImmediateSkipStats(combinedText);
     await writeDebug({

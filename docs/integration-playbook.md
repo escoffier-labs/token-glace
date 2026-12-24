@@ -154,6 +154,12 @@ HOME="$fixture_home" CLAUDE_CONFIG_DIR="$fixture_home/.claude" node dist/cli/mai
 For another host, use its guide to isolate every host-specific configuration variable.
 Keep the disposable home until verification and uninstall checks finish.
 
+For Claude Code, CodeBuddy, Cursor, Devin, Empryo, ZCode and VS Code Copilot, check the
+pre-tool hook command and its `--wrap-launcher` argument. The two paths can
+use separate installations. Doctor compares recognizable Tokenjuice package
+versions with the CLI you invoked. An opaque shim can hide the installed version.
+After an upgrade, verify that both paths lead to the intended installation.
+
 for command-path diagnostics, use trace:
 
 ```bash
@@ -212,11 +218,45 @@ also need evidence that the host loads the file and uses `tokenjuice wrap`.
 Record missing credentials or unavailable hosts as unverified; a passing doctor
 or a generated config snapshot cannot substitute for this evidence.
 
+### OpenClaw plugin acceptance
+
+Use the same OpenClaw and `@openclaw/tokenjuice` release for both inputs.
+Run this from a built checkout with Node 26.12.1 or a newer supported version.
+Keep native optional dependencies installed for your platform.
+
+```sh
+(
+  set -eu
+  fixture=$(mktemp -d)
+  trap 'rm -rf "$fixture"' EXIT
+  npm install --prefix "$fixture" --ignore-scripts --include=optional --no-audit --no-fund \
+    openclaw@2026.12.16 @openclaw/tokenjuice@2026.12.16
+  node scripts/openclaw-e2e.mjs "$fixture/node_modules/openclaw/openclaw.mjs" \
+    "$fixture/node_modules/@openclaw/tokenjuice"
+)
+```
+
+The fixture stages the published middleware with the checkout's built library
+in a disposable home. Three `openclaw agent exec` sessions use the same loopback
+model, commands and workspace. The first session establishes the baseline.
+With the plugin enabled, the next model request must contain a shorter 80-file
+listing and the same exact read, raw output and exit-7 failure. Disabling the
+plugin must restore all four original results.
+
+A sandbox must allow the local model server to listen on loopback and the
+OpenClaw spawn broker to bind its Unix sockets. If OpenClaw reports
+`tokenjuice failed during load`, the fixture stops before comparing listings.
+Check the plugin error first.
+
+This exercises local plugin loading through `plugins.load.paths` and direct
+shell execution. Gateway installation, hosted providers and native Codex
+shell tools are outside this check.
+
 ### Gemini CLI session acceptance
 
-`node scripts/gemini-e2e.mjs /path/to/gemini` runs native Gemini CLI 0.66.0
-against a loopback Gemini API endpoint. Baseline and installed sessions execute
-shell commands in a disposable trusted workspace with an isolated
+`node scripts/gemini-e2e.mjs /path/to/gemini` runs native Gemini CLI 0.74.1
+against a loopback Gemini API endpoint. Baseline, installed and post-uninstall sessions
+execute shell commands in a disposable trusted workspace with an isolated
 `GEMINI_CLI_HOME` root. Assertions inspect follow-up model requests for listing
 compaction, exact reads, Bash syntax independent of the login shell, raw bypass,
 failure output and exit code 7. Native stream
@@ -233,12 +273,12 @@ reasoning remain outside this test.
 ### Qwen Code session acceptance
 
 `node scripts/qwen-e2e.mjs /path/to/qwen` runs Qwen Code with a disposable trusted
-home/workspace and a loopback OpenAI-compatible endpoint. CI pins 0.26.4. The real
-host executes shell commands in baseline and installed sessions, then sends their
-results to the model endpoint. Assertions cover listing compaction, exact reads,
+home/workspace and a loopback OpenAI-compatible endpoint. CI pins 0.30.8. The real
+host runs the same commands before installation, with the hook installed and
+after removal, then sends their results to the local model endpoint. Assertions cover listing compaction, exact reads,
 raw bypass, failure output, and native failure flags and exit status. Qwen Code
-trims edge whitespace; exact reads must match the baseline host result. Raw
-results must match the entire baseline result.
+normalizes line endings and trims trailing whitespace. Exact reads must match
+the baseline host output. Raw results must match apart from the process group ID.
 
 The fixture uses native `--allowed-tools run_shell_command` in its disposable
 project. The hook supplies only `updatedInput` and leaves permission policy to
@@ -249,12 +289,15 @@ remote provider availability and model reasoning quality remain outside this tes
 ### OpenCode session acceptance
 
 `node scripts/opencode-e2e.mjs /path/to/opencode` runs the real host with an
-installed plugin and disposable home/workspace. CI pins OpenCode 1.19.5. A
+installed plugin and disposable home/workspace. CI pins OpenCode 1.19.6. A
 loopback OpenAI-compatible fixture endpoint requests real bash commands and
 checks the tool results in the host's next model request: listing compaction,
 exact file bytes, raw bypass, and failing-command output and exit status.
 The host model endpoint is local; no model credentials are passed through.
-OpenCode may install its own plugin SDK dependencies during startup.
+CI passes `--prepare-plugin` after the executable path. This installs the
+matching `@opencode-ai/plugin` SDK with npm lifecycle scripts disabled in the
+disposable configuration directory before starting the timed session.
+Without that flag OpenCode handles the SDK installation during startup.
 
 This test covers host discovery, plugin initialization, shell execution, and
 model-visible delivery. It does not validate remote model-provider availability
@@ -263,43 +306,80 @@ as described in the [OpenCode plugin contract](https://opencode.ai/docs/plugins/
 Reinstall and restart OpenCode after upgrading from an installation that exported
 an unsupported `{ id, setup }` object; doctor reports that older format as a warning.
 
+### oh-my-pi session acceptance
+
+`node scripts/omp-e2e.mjs /path/to/bun /path/to/omp/dist/cli.js` runs OMP 19.8.6
+with Bun 1.5.0 against a loopback model endpoint. It uses the native plugin
+manager to link the built package, check it, disable, re-enable and uninstall it.
+Fresh sessions verify noisy compaction, exact/raw output and complete exit-7
+failures in follow-up model requests. Observer extensions verify unchanged
+native metadata and replay traces before and after Tokenjuice. The isolated
+fixture disables OMP's built-in shell minimizer; no real credentials are passed.
+See the [OMP guide](omp-integration.md) for the supported scope.
+
+### MiMo Code session acceptance
+
+`node scripts/mimo-e2e.mjs /path/to/mimo` runs native MiMo Code 0.1.18 with an
+isolated home, config directory and Git workspace. CI verifies the official
+Linux x64 archive digest. A loopback OpenAI-compatible endpoint requests fixed
+Bash commands in baseline, installed and uninstalled sessions. Assertions check
+the actual next model request for 80-file Git status compaction, exact CRLF and
+trailing blank lines, unchanged inventory/raw output, and all 160 failure lines,
+stderr and exit status 7. Native JSON output and metadata must stay coherent.
+Uninstall restores baseline output and preserves an unrelated custom hook.
+
+The fixture enables Bash permission for its fixed commands in the disposable
+workspace, disables updates, telemetry and model catalog downloads, and uses no
+real credentials or user settings.
+Desktop/embedded contexts, other platforms and versions, remote providers and
+interactive permission modes need separate acceptance.
+
 ### Pi session acceptance
 
-`node scripts/pi-e2e.mjs /path/to/pi` runs Pi with an installed extension and a
-disposable home/workspace. A JavaScript CLI entry path is also accepted. CI pins
-`@earendil-works/pi-coding-agent@1.4.0` and passes its `dist/bundle/cli.js` entry.
-A loopback OpenAI-compatible fixture requests real bash commands and checks the
-results in Pi's next model request: listing compaction, exact file bytes, raw
-bypass, and failure output and exit status. A listing exceeding Pi's output
-limit also verifies that the extension reads the host's full-output file before
-compacting, preserving entries omitted from the visible tool result.
+`node scripts/pi-e2e.mjs /path/to/pi` runs Pi in a disposable workspace.
+CI pins `@earendil-works/pi-coding-agent@1.10.0` and passes its
+`dist/bundle/cli.js` entry. A local OpenAI-compatible provider requests
+five Bash commands before installation, with the extension installed and
+after removal. Each model request must include the preceding tool results
+in order, with earlier results unchanged.
 
-The test uses automatic extension discovery and the real bash tool. Pi runs
-offline with a local model endpoint and isolated settings; no model credentials
-are passed through. This validates host loading and model-visible delivery,
-including Pi's failure flag, rather than remote provider availability or model
-reasoning quality.
+The extension shortens an 80-file listing and uses Pi's full-output file
+to count 2,100 entries even when Pi truncates its own result. The fixture
+checks exact file bytes, raw output, failure text, exit status 7 and Pi's
+error flag. Removing the extension must restore the baseline, including
+Pi's own truncation notice.
+
+Pi runs offline with isolated settings and automatic extension discovery.
+Remote providers and model choices remain outside the fixture.
 
 ### Claude Code session acceptance
 
 `node scripts/claude-e2e.mjs /path/to/claude` runs the native CLI with a disposable
 home/workspace and a loopback Anthropic-compatible endpoint. CI pins Claude Code
-2.1.316 through `@anthropic-ai/claude-code-linux-x64`. No account credentials are
-passed through; nonessential host traffic and automatic updates are disabled.
+2.1.353 through `@anthropic-ai/claude-code-linux-x64`. The fixture isolates
+Claude’s own temporary directory, disables nonessential traffic and updates,
+and uses a dummy token for the local endpoint.
 
-The fixture compares three native sessions: a baseline, the default PostToolUse
-hook, and opt-in PreToolUse wrapping. Follow-up model requests verify that the
-default hook compacts Git status over 16,384 characters while preserving the
-small listing, exact read, raw bypass, and failed command. The opt-in session
-uses a one-character fixture threshold to exercise compaction of the small
-listing. Claude trims edge whitespace and can add context reminders to Bash
-results, so these checks compare against the unhooked host result.
+The fixture compares native sessions before install, with the default PostToolUse
+hook, with opt-in PreToolUse wrapping, and after uninstall. Follow-up model requests
+verify that the default hook compacts Git status over 16,384 characters while
+preserving the small listing, exact read, raw bypass, and failed command. The
+opt-in session uses a one-character fixture threshold to exercise compaction of
+the small listing. Claude trims edge whitespace and can add context reminders to
+Bash results, so these checks compare against the unhooked host result. After
+removal, the fixture checks the original user settings, disabled doctor status
+and full baseline results in a fresh session.
+
+This validates settings discovery, hook execution, command rewriting, and
+model-visible delivery. It does not validate remote provider availability or
+model reasoning quality.
 
 ### CodeBuddy session acceptance
 
-`node scripts/codebuddy-e2e.mjs /path/to/codebuddy` runs two real CLI sessions in
-an isolated home/workspace, before and after installing tokenjuice. CI pins
-`@tencent-ai/codebuddy-code@2.179.0`. A custom model in `models.json` points to a
+`node scripts/codebuddy-e2e.mjs /path/to/codebuddy` runs three real CLI sessions in
+an isolated workspace with its own home directory. The last session checks that
+uninstalling the hook restores every baseline result except the wall time. CI pins
+`@tencent-ai/codebuddy-code@2.191.3`. A custom model in `models.json` points to a
 loopback OpenAI-compatible endpoint; no account credentials are passed through.
 Telemetry, error reporting, automatic updates, and the built-in marketplace are
 disabled for the fixture.
@@ -309,7 +389,9 @@ model requests: listing compaction, exact file bytes, raw bypass, and failing
 command output and exit status. The script also checks native exit/failure
 metadata in the CLI event stream. CodeBuddy wraps stdout/stderr/status in text
 and appends a reminder when a hook changes input; exact reads are checked inside
-the native stdout envelope, while raw results match the unhooked baseline.
+the native stdout envelope. Raw and failure comparisons check every byte of
+the baseline envelope except its variable trailing `Wall Time` duration. The
+failure case also requires the native reminder after the duration.
 
 The installed hook returns `hookSpecificOutput.updatedInput`; the pinned CLI
 silently ignores `modifiedInput`. Permission decisions remain with CodeBuddy.
@@ -319,19 +401,21 @@ model-visible delivery, rather than remote provider availability or reasoning.
 ### Droid session acceptance
 
 `node scripts/droid-e2e.mjs /path/to/droid` runs the native CLI in a disposable
-home/workspace. CI pins `droid@1.1.0`. A custom model in `settings.json` points
+home/workspace. CI pins `droid@1.38.0`. A custom model in `settings.json` points
 to a loopback OpenAI-compatible endpoint; no account credentials are passed
 through. Automatic updates are disabled and `DO_NOT_TRACK` is set.
 
-The endpoint requests real Execute commands before and after hook installation
-and checks results in subsequent model requests: listing compaction, exact
+The endpoint requests real Execute commands before installation, with the hook
+active and after removal. Each result must reach the next model request.
+The test checks listing compaction, exact
 file bytes including whitespace, raw bypass, and failing-command stdout,
 stderr and exit status. Native tool events must retain their success/error
-flags and agree with the results delivered to the model. Droid appends a
+flags and agree with the results delivered to the model. The test matches each
+Execute command to its native call ID before checking its result. Droid appends a
 process-exit marker; the exact-read assertion keeps that native envelope.
 
-The fixture also checks that Low autonomy rejects the rewritten command before
-execution. Droid 1.1.0 requires High autonomy for this input rewrite, so the
+The fixture also checks that Low and Medium autonomy reject the rewritten
+command before execution. Droid 1.38.0 requires High autonomy for this input rewrite, so the
 installed session uses `--auto high` with only fixed disposable-fixture
 commands. The hook does not grant permission and the fixture does not disable
 host permission checks. This validates config discovery, hook execution,

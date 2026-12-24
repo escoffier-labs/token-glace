@@ -5,12 +5,14 @@ The V2 runtime uses the default plugin object (`id`, `setup`) and
 result has structured output plus model-facing content. It replaces matching
 text in both representations and preserves metadata and other result fields.
 
-The contract is pinned to [OpenCode v2.0.18](https://github.com/anomalyco/opencode/tree/v2.0.18):
+The original contract uses [OpenCode v2.0.18](https://github.com/anomalyco/opencode/tree/v2.0.18) and its
 [plugin lifecycle](https://github.com/anomalyco/opencode/blob/v2.0.18/packages/plugin/src/promise/plugin.ts),
 [tool hooks](https://github.com/anomalyco/opencode/blob/v2.0.18/packages/plugin/src/promise/tool.ts)
 and [shell results](https://github.com/anomalyco/opencode/blob/v2.0.18/packages/core/src/tool/plugin/shell.ts).
-The existing `opencode` installer and V1 runtime remain independent. V1 fixture
-results do not establish V2 loading or model-visible replacement.
+[OpenCode v2.5.0](https://github.com/anomalyco/opencode/blob/v2.5.0/packages/core/src/tool/plugin/shell.ts)
+reports `output.exitCode` and moves completion and truncation into metadata.
+Tokenjuice checks both exit codes and requires completed, untruncated metadata
+before rewriting that format. The V1 installer and runtime remain independent.
 
 Only successful, untruncated foreground output with an unchanged single-text
 projection is eligible. Errors, nonzero exits, timeouts, signals, background
@@ -51,10 +53,13 @@ pnpm build
 node scripts/opencode-v2-e2e.mjs /path/to/opencode
 ```
 
-The fixture uses native **v2.0.18**, with baseline and installed-plugin sessions
-in an isolated home and disposable Git repository. Each `opencode run
+CI runs **v2.6.6**. The fixture also accepts v2.0.18, v2.5.0 and v2.5.1. It runs
+three sessions in an isolated home and disposable Git repository, before
+installation, with the plugin installed and after removal. Each `opencode run
 --standalone` invocation owns a private server. A loopback Chat Completions
 endpoint supplies fixed `shell` calls and captures the next model request.
+Each request must include the matching tool results in order, with earlier
+results unchanged. After uninstall, all six results must match the baseline.
 No real credentials or user settings are used.
 
 The installed plugin must shorten Git status containing 80 modified files.
@@ -66,7 +71,7 @@ notice. This establishes native plugin discovery and model-visible replacement
 for the pinned host, beyond the separate installed-bundle contract.
 
 A separate [T3 native fixture](t3-code-integration.md#native-managed-opencode-v2-acceptance)
-qualifies a private managed server through T3 `0.1.6`. Remote provider
+qualifies OpenCode `2.6.6` in a private managed server through T3 `0.1.17`. Remote provider
 availability, other versions, interactive permissions and existing shared or
 external server propagation remain unqualified.
 V1 hooks do not run under V2; see the [official migration guide](https://dev.opencode.ai/v2/docs/build/plugins/migrate-v1).

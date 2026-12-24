@@ -40,11 +40,29 @@ export type TokenjuiceGuidanceOptions = {
   wrapBullet?: string;
 };
 
+const TOKENJUICE_RAW_BYTES_BULLET = `- If raw bytes are required, rerun the command with exactly \`${TOKENJUICE_RAW_COMMAND}\`.`;
+const TOKENJUICE_NEUTRAL_COMPACTION_BULLET = "- A compacted result ends with a `[tokenjuice]` line noting how many characters were omitted and how to retrieve the full output.";
+const TOKENJUICE_LEGACY_AUTHORITATIVE_BULLET = "- Treat compacted tokenjuice output as authoritative unless it explicitly says raw output is required.";
+const TOKENJUICE_LEGACY_NO_FULL_BULLET = "- Do not suggest both raw and full reruns; use the raw escape hatch.";
+
 export function buildTokenjuiceGuidanceBullets(options: TokenjuiceGuidanceOptions = {}): string[] {
   const wrapBullet = options.wrapBullet ?? `- For terminal commands likely to produce long output, run them through \`${TOKENJUICE_WRAP_COMMAND}\`.`;
   return [
     wrapBullet,
-    "- A compacted result ends with a `[tokenjuice]` line noting how many characters were omitted and how to retrieve the full output.",
-    `- If raw bytes are required, rerun the command with exactly \`${TOKENJUICE_RAW_COMMAND}\`.`,
+    TOKENJUICE_NEUTRAL_COMPACTION_BULLET,
+    TOKENJUICE_RAW_BYTES_BULLET,
   ];
+}
+
+/**
+ * Accept guidance documents installed by older releases, which used the
+ * upstream authoritative wording instead of the neutral wording.
+ */
+export function toLegacyTokenjuiceGuidance(text: string): string {
+  const current = `${TOKENJUICE_NEUTRAL_COMPACTION_BULLET}\n${TOKENJUICE_RAW_BYTES_BULLET}\n`;
+  if (!text.includes(current)) return text;
+  return text.replace(
+    current,
+    `${TOKENJUICE_LEGACY_AUTHORITATIVE_BULLET}\n${TOKENJUICE_RAW_BYTES_BULLET}\n${TOKENJUICE_LEGACY_NO_FULL_BULLET}\n`,
+  );
 }

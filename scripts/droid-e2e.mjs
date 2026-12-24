@@ -60,14 +60,22 @@ const server = createServer(async (request, response) => {
           if (call.function?.name !== "Execute") continue;
           const input = JSON.parse(call.function.arguments);
           const item = cases.find((item) => item.command === input.command);
-          if (item) calls.set(call.id, item.id);
+          assert.ok(item, "unexpected Execute command");
+          calls.set(call.id, item.id);
         }
       }
+      const delivered = [];
       for (const message of payload.messages ?? []) {
-        if (message.role === "tool" && calls.has(message.tool_call_id)) {
-          observed.set(calls.get(message.tool_call_id), message.content);
-        }
+        if (message.role !== "tool") continue;
+        const id = calls.get(message.tool_call_id);
+        assert.ok(id, "missing Execute call for tool result");
+        delivered.push(id);
+        const value = message.content;
+        if (observed.has(id)) assert.deepEqual(value, observed.get(id), "changed earlier result for " + id);
+        else observed.set(id, value);
       }
+      assert.deepEqual(delivered, cases.slice(0, modelRequests - 1).map((item) => item.id),
+        "each Execute result must reach the next model request in order");
     }
     const next = hasExecute ? cases.find((item) => !observed.has(item.id)) : undefined;
     const delta = next
@@ -105,10 +113,16 @@ async function session(autonomy = "low") {
   const events = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
   const completed = events.find((event) => event.type === "completion");
   assert.equal(completed?.finalText, "fixture complete");
+  // The stream reports Droid's own IDs even when the provider supplied fixture IDs.
+  const calls = events.filter((event) => event.type === "tool_call" && event.toolName === "Execute");
   const results = events.filter((event) => event.type === "tool_result");
+  assert.equal(calls.length, cases.length);
+  assert.equal(new Set(calls.map((call) => call.id)).size, cases.length);
   assert.equal(results.length, cases.length);
   for (const item of cases) {
-    const result = results.find((event) => event.id === item.id);
+    const call = calls.find((event) => event.parameters?.command === item.command);
+    assert.ok(call?.id, `${item.id}: expected a native Execute call`);
+    const result = results.find((event) => event.id === call.id);
     const failed = item.id === "failure";
     assert.equal(result?.isError, failed, `${item.id}: native failure flag must survive`);
     const content = failed ? result.error?.message : result.value;
@@ -137,6 +151,7 @@ try {
     disableAutoUpdate: true,
   }));
   const version = (await run(host, ["--version"])).stdout.trim();
+  assert.equal(version, "1.38.0");
   const baseline = await session();
   const expectedEntries = new Set(Array.from({ length: 80 }, (_, index) => `fixtures/example-${index}.json`));
   for (const id of ["listing", "raw"]) {
@@ -152,9 +167,11 @@ try {
   assert.equal(doctor.status, "ok");
   // Input rewrites require High autonomy in the pinned host. Never approve tools
   // from the hook or disable permissions to make the acceptance test pass.
-  await assert.rejects(session("low"), /insufficient permission to proceed/u);
-  assert.equal(modelRequests, 1, "Low autonomy must stop before delivering a rewritten tool result");
-  assert.equal(observed.size, 0);
+  for (const level of ["low", "medium"]) {
+    await assert.rejects(session(level), /insufficient permission to proceed/u);
+    assert.equal(modelRequests, 1, `${level} autonomy must stop before delivering a rewritten tool result`);
+    assert.equal(observed.size, 0);
+  }
   const installed = await session("high");
   const listing = installed.get("listing");
   assert.ok(listing.includes("80 matches"), "installed hook must compact the real shell listing before model delivery");
@@ -165,7 +182,10 @@ try {
   assert.equal(installed.get("failure"), baseline.get("failure"), "automatic wrapping must preserve the native failed result");
   assert.ok(installed.get("failure").includes("failure-stderr"), "model must receive failure stderr");
   assert.ok(installed.get("failure").endsWith("[Process exited with code 7]"), "model must receive failure status");
-  process.stdout.write(`${JSON.stringify({ ok: true, host: "droid", version, modelRequestsPerSession: modelRequests, results: [...installed.keys()] }, null, 2)}\n`);
+  await run(process.execPath, [cli, "uninstall", "droid"]);
+  const removed = await session("low");
+  assert.deepEqual(removed, baseline, "removing the hook must restore native low-autonomy results");
+  process.stdout.write(`${JSON.stringify({ ok: true, host: "droid", version, removal: true, modelRequestsPerSession: modelRequests, results: [...installed.keys()] }, null, 2)}\n`);
 } finally {
   server.closeAllConnections();
   await new Promise((done) => server.close(done));

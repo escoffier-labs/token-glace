@@ -1,13 +1,16 @@
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, join, sep } from "node:path";
 
+import packageJson from "../../../package.json" with { type: "json" };
+import { readBoundedTextFile } from "../../core/bounded-text-file.js";
 import type { InstructionDoctorReportFields, PathDoctorReport } from "./instruction-doctor.js";
+import { extractWrapLauncher } from "./hook-command.js";
 
 import {
   findMissingHookCommandPaths,
   isExecutableFile,
+  type ParsedTokenjuiceHookCommand,
   parseTokenjuiceHookCommand,
-  pathExists,
 } from "./host-command.js";
 
 export type HookCommandRuntimeMismatch = {
@@ -29,18 +32,58 @@ export type HookCommandInspection = {
   runtimePath?: string;
   runtimeMismatch?: HookCommandRuntimeMismatch;
   packageVersionMismatch?: HookCommandPackageVersionMismatch;
+  wrapPackageVersionMismatch?: HookCommandPackageVersionMismatch;
 };
 
-export type HookCommandDoctorFields = InstructionDoctorReportFields & {
+export type HookCommandDoctorFields = Omit<InstructionDoctorReportFields, "status"> & {
+  status: InstructionDoctorReportFields["status"] | "warn";
   expectedCommand: string;
   detectedCommand?: string;
 };
 
 export type HookCommandDoctorReport<PathKey extends string> = PathDoctorReport<PathKey> & Pick<HookCommandDoctorFields, "expectedCommand" | "detectedCommand">;
 
-function extractHomebrewCellarVersion(path: string): string | undefined {
+export function extractHomebrewCellarVersion(path: string): string | undefined {
   const normalized = path.replace(/\\/gu, "/");
   return normalized.match(/\/Cellar\/tokenjuice\/([^/]+)\//u)?.[1];
+}
+
+async function readTokenjuicePackageVersion(resolvedPath: string): Promise<string | undefined> {
+  if (!resolvedPath.endsWith(`${sep}dist${sep}cli${sep}main.js`) || !(await stat(resolvedPath)).isFile()) {
+    return undefined;
+  }
+  const path = join(dirname(resolvedPath), "..", "..", "package.json");
+  const text = await readBoundedTextFile(path, 64 * 1024, { regularFileOnly: true });
+  if (!text) return undefined;
+  const manifest = JSON.parse(text) as { name?: unknown; version?: unknown } | null;
+  if (manifest?.name !== "tokenjuice" || typeof manifest.version !== "string") return undefined;
+  const version = manifest.version;
+  return version.length <= 128 && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/u.test(version) ? version : undefined;
+}
+
+async function inspectLauncherVersion(
+  launcherPath: string | undefined,
+  expectedVersion: string | undefined,
+): Promise<HookCommandPackageVersionMismatch | undefined> {
+  // The host resolves bare commands on its own PATH, possibly on a cloud worker.
+  if (!launcherPath || !expectedVersion || !/[/\\]/u.test(launcherPath)) return undefined;
+  try {
+    const resolvedPath = await realpath(launcherPath);
+    const resolvedVersion = extractHomebrewCellarVersion(resolvedPath)
+      ?? (isAbsolute(launcherPath) ? await readTokenjuicePackageVersion(resolvedPath) : undefined);
+    if (resolvedVersion && resolvedVersion !== expectedVersion) {
+      return { launcherPath, resolvedPath, resolvedVersion, expectedVersion };
+    }
+  } catch {
+    // A custom launcher or an unreadable manifest cannot establish a version mismatch.
+  }
+  return undefined;
+}
+
+export function hasHomebrewTokenjuicePin(command: string): boolean {
+  const { argv, launcherPath } = parseTokenjuiceHookCommand(command);
+  const wrapLauncher = extractWrapLauncher(argv);
+  return [launcherPath, wrapLauncher].some((path) => path && extractHomebrewCellarVersion(path));
 }
 
 async function pathsResolveToSameFile(left: string, right: string): Promise<boolean> {
@@ -56,10 +99,13 @@ async function pathsResolveToSameFile(left: string, right: string): Promise<bool
 
 async function isNodeInvokedJavaScriptLauncher(
   path: string,
-  runtimePath: string | undefined,
-  launcherPath: string | undefined,
+  parsed: ParsedTokenjuiceHookCommand,
+  wrapLauncher: string | undefined,
 ): Promise<boolean> {
-  if (!runtimePath || path !== launcherPath) {
+  // The wrapper invokes a .js argument with Node. It executes a stable symlink directly.
+  if (path === wrapLauncher) {
+    if (path === parsed.argv[0] || !path.endsWith(".js")) return false;
+  } else if (!parsed.runtimePath || path !== parsed.launcherPath) {
     return false;
   }
   try {
@@ -77,13 +123,14 @@ export async function inspectTokenjuiceHookCommand(options: {
   platform?: NodeJS.Platform;
 }): Promise<HookCommandInspection> {
   const parsed = parseTokenjuiceHookCommand(options.command, options.platform);
+  const wrapLauncher = extractWrapLauncher(parsed.argv);
   const missingPaths = await findMissingHookCommandPaths(options.command, options.platform);
   const nonExecutablePaths: string[] = [];
 
   for (const path of parsed.checkedPaths) {
     if (
       missingPaths.includes(path)
-      || await isNodeInvokedJavaScriptLauncher(path, parsed.runtimePath, parsed.launcherPath)
+      || await isNodeInvokedJavaScriptLauncher(path, parsed, wrapLauncher)
     ) {
       continue;
     }
@@ -105,23 +152,10 @@ export async function inspectTokenjuiceHookCommand(options: {
     };
   }
 
-  let packageVersionMismatch: HookCommandPackageVersionMismatch | undefined;
-  if (parsed.launcherPath && options.expectedPackageVersion && await pathExists(parsed.launcherPath)) {
-    try {
-      const resolvedPath = await realpath(parsed.launcherPath);
-      const resolvedVersion = extractHomebrewCellarVersion(resolvedPath);
-      if (resolvedVersion && resolvedVersion !== options.expectedPackageVersion) {
-        packageVersionMismatch = {
-          launcherPath: parsed.launcherPath,
-          resolvedPath,
-          resolvedVersion,
-          expectedVersion: options.expectedPackageVersion,
-        };
-      }
-    } catch {
-      // Missing and unreadable paths are reported separately.
-    }
-  }
+  const packageVersionMismatch = await inspectLauncherVersion(parsed.launcherPath, options.expectedPackageVersion);
+  const wrapPackageVersionMismatch = wrapLauncher === parsed.launcherPath
+    ? undefined
+    : await inspectLauncherVersion(wrapLauncher, options.expectedPackageVersion);
 
   return {
     checkedPaths: parsed.checkedPaths,
@@ -130,7 +164,28 @@ export async function inspectTokenjuiceHookCommand(options: {
     ...(parsed.runtimePath ? { runtimePath: parsed.runtimePath } : {}),
     ...(runtimeMismatch ? { runtimeMismatch } : {}),
     ...(packageVersionMismatch ? { packageVersionMismatch } : {}),
+    ...(wrapPackageVersionMismatch ? { wrapPackageVersionMismatch } : {}),
   };
+}
+
+export async function inspectInstalledHookCommand(command: string, host: string) {
+  const inspection = await inspectTokenjuiceHookCommand({ command, expectedPackageVersion: packageJson.version });
+  const { checkedPaths } = inspection;
+  const missingPaths = checkedPaths.filter((path) =>
+    inspection.missingPaths.includes(path) || inspection.nonExecutablePaths.includes(path)
+  );
+  const issues: string[] = [];
+  for (const [role, mismatch] of [
+    ["hook", inspection.packageVersionMismatch],
+    ["wrap", inspection.wrapPackageVersionMismatch],
+  ] as const) {
+    if (mismatch) {
+      issues.push(
+        `configured ${host} ${role} launcher resolves to tokenjuice ${mismatch.resolvedVersion}, but this tokenjuice is ${mismatch.expectedVersion}`,
+      );
+    }
+  }
+  return { checkedPaths, missingPaths, issues };
 }
 
 export async function buildHookCommandDoctorFields(options: {
@@ -153,7 +208,7 @@ export async function buildHookCommandDoctorFields(options: {
     };
   }
 
-  const missingPaths = await findMissingHookCommandPaths(options.detectedCommand);
+  const { checkedPaths, missingPaths, issues: versionIssues } = await inspectInstalledHookCommand(options.detectedCommand, options.hostLabel);
   const issues: string[] = [];
   if (options.detectedCommand !== options.expectedCommand) {
     issues.push(`configured ${options.hostLabel} hook command does not match the current recommended command`);
@@ -163,13 +218,13 @@ export async function buildHookCommandDoctorFields(options: {
   }
 
   return {
-    status: issues.length > 0 ? "broken" : "ok",
-    issues,
+    status: issues.length > 0 ? "broken" : versionIssues.length > 0 ? "warn" : "ok",
+    issues: [...issues, ...versionIssues],
     advisories: [options.advisory],
     fixCommand: options.fixCommand,
     expectedCommand: options.expectedCommand,
     detectedCommand: options.detectedCommand,
-    checkedPaths: [],
+    checkedPaths,
     missingPaths,
   };
 }

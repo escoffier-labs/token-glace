@@ -1,16 +1,18 @@
 import { loadRules } from "./rules.js";
 import { hasMultipleSubstantiveShellCommands } from "./command-match.js";
 import { classifyExecution, resolveRuleMatch } from "./classify.js";
-import { isFileContentInspectionCommand, isVerbatimConfigInspectionCommand } from "./command-identity.js";
+import { isFileContentInspectionCommand, isMachineReadableGitInspectionCommand, isRepositoryContentCommand, isVerbatimConfigInspectionCommand } from "./command-identity.js";
+import { hasCustomInventoryOutput, isRepositoryInventoryCommand } from "./inventory-safety.js";
 import { normalizeExecutionInput } from "./execution-input.js";
 import { clampTextMiddleWithMetadata, clampTextWithMetadata, collapseRepeatedEmojiBanner, countTextChars, dedupeAdjacent, headTail, normalizeLines, pluralize, stripAnsi, trimEmptyEdges } from "./text.js";
 import { storeArtifact, tryStoreArtifactMetadata } from "./artifacts.js";
 import { NO_COMPACTION_METADATA, createCompactionMetadata, mergeCompactionMetadata, type CompactionMetadata } from "./compaction-metadata.js";
-import { buildFailureSummary } from "./failure-summary.js";
+import { buildFailureSummary, buildNamedBuildFailureSummary } from "./failure-summary.js";
 import { buildGithubActionsFailureSummary } from "./github-actions-summary.js";
 import { rewriteGhLines, rewriteGitDiffLines, rewriteGitStatusLines, rewriteSearchLines } from "./reduce-formatters.js";
 import { buildInspectionSummary } from "./reduce-inspection-summary.js";
 import { compactWholeJsonText } from "./reduce-utils.js";
+import { groupLeanWarnings } from "./lean-warnings.js";
 
 import type { CompactResult, CompiledRule, ReduceOptions, ToolExecutionInput } from "../types.js";
 
@@ -53,13 +55,30 @@ function prettyPrintJsonIfPossible(text: string): string {
   return text;
 }
 
+function shouldPassThrough(rule: CompiledRule, input: ToolExecutionInput, plainText: string): boolean {
+  const options = rule.rule.passthrough;
+  if (!options) return false;
+  if (options.unlessSuccessful && (input.exitCode !== 0 || input.partial || input.metadata?.tokenjuiceCaptureTruncated === true)) {
+    return true;
+  }
+  if (options.unlessOutputMatches && !rule.compiled.requiredOutputPattern?.test(plainText)) return true;
+  if (options.flags?.some((flag) => input.argv?.some((arg) => arg === flag || arg.startsWith(`${flag}=`)))) {
+    return true;
+  }
+  const allowed = rule.compiled.allowedLinePatterns;
+  if (allowed && normalizeLines(plainText).some((line) => line && !allowed.some((pattern) => pattern.test(line)))) {
+    return true;
+  }
+  return rule.compiled.passthroughPatterns?.some((pattern) => pattern.test(plainText)) ?? false;
+}
+
 function applyRule(
   compiledRule: CompiledRule,
   input: ToolExecutionInput,
   rawText: string,
   noOmit = false,
   maxInlineChars = 1200,
-): { summary: string; facts: Record<string, number>; compaction: CompactionMetadata } {
+): { summary: string; facts: Record<string, number>; compaction: CompactionMetadata; completeLines?: true } | undefined {
   const rule = compiledRule.rule;
   if (rule.transforms?.prettyPrintJson) {
     rawText = prettyPrintJsonIfPossible(rawText);
@@ -112,7 +131,7 @@ function applyRule(
     lines = trimEmptyEdges(lines);
   }
 
-  if (!noOmit && rule.transforms?.dedupeAdjacent) {
+  if (!noOmit && rule.transforms?.dedupeAdjacent && rule.id !== "cloud/gh") {
     counterLines = dedupeAdjacent(counterLines);
     lines = dedupeAdjacent(lines);
   }
@@ -123,9 +142,11 @@ function applyRule(
   }
   const preRewriteLines = [...lines];
   if (rule.id === "cloud/gh") {
-    counterLines = rewriteGhLines(counterLines, input, noOmit).lines;
-    const rewritten = rewriteGhLines(lines, input, noOmit);
+    if (input.partial || input.metadata?.tokenjuiceCaptureTruncated === true) return undefined;
+    const rewritten = rewriteGhLines(lines, input, noOmit, rule.transforms?.dedupeAdjacent);
+    if (!rewritten) return undefined;
     lines = rewritten.lines;
+    counterLines = lines;
     rewriteCompaction = mergeCompactionMetadata(rewriteCompaction, rewritten.compaction);
   }
   if (rule.id === "git/diff") {
@@ -141,6 +162,14 @@ function applyRule(
       factLines = factLines.filter((line) => !line.startsWith("+++") && !line.startsWith("---"));
     }
     facts[counter.name] = factLines.filter((line) => pattern.test(line)).length;
+  }
+
+  if (!noOmit && rule.id === "formal/lean" && countTextChars(lines.join("\n")) > maxInlineChars) {
+    const grouped = groupLeanWarnings(lines);
+    if (grouped) {
+      lines = grouped;
+      rewriteCompaction = mergeCompactionMetadata(rewriteCompaction, createCompactionMetadata("rule-output-replacement"));
+    }
   }
 
   const searchFits = rule.family === "search" && countTextChars(formatInline(
@@ -173,8 +202,29 @@ function applyRule(
   const compacted = searchFits
     ? { lines, compaction: NO_COMPACTION_METADATA }
     : headTail(lines, summarize.head, summarize.tail, noOmit);
+  const summary = compacted.lines.join("\n").trim();
+  const priority = compiledRule.compiled.keepOnOverflow;
+  if (priority?.length && !noOmit && input.exitCode === 0) {
+    const fits = (text: string) => countTextChars(formatInline(
+      { family: rule.family, matchedReducer: rule.id }, input, text, facts,
+    )) <= maxInlineChars;
+    if (compacted.compaction?.authoritative || !fits(summary)) {
+      // Select from the filtered lines before head/tail can drop a verdict in the middle.
+      const kept = lines.filter((line) => priority.some((pattern) => pattern.test(line)));
+      const text = kept.join("\n");
+      if (!text.trim() || countTextChars(text) > maxInlineChars) return undefined;
+      return {
+        summary: text,
+        completeLines: true,
+        facts,
+        compaction: mergeCompactionMetadata(
+          rewriteCompaction, kept.length < lines.length ? createCompactionMetadata("rule-line-filter") : undefined,
+        ),
+      };
+    }
+  }
   return {
-    summary: compacted.lines.join("\n").trim(),
+    summary,
     facts,
     compaction: mergeCompactionMetadata(rewriteCompaction, compacted.compaction),
   };
@@ -344,7 +394,8 @@ export async function reduceExecutionWithRules(
 ): Promise<CompactResult> {
   const normalizedInput = normalizeExecutionInput(input);
   const rawText = buildRawText(normalizedInput);
-  const measuredRawChars = countTextChars(stripAnsi(rawText));
+  const plainText = stripAnsi(rawText);
+  const measuredRawChars = countTextChars(plainText);
   const maxInlineChars = opts.maxInlineChars ?? 1200;
   const buildStats = (reducedChars: number): CompactResult["stats"] => ({
     rawChars: measuredRawChars,
@@ -381,9 +432,24 @@ export async function reduceExecutionWithRules(
       }
     : undefined;
 
-  const requiresVerbatimOutput = !multipleSubstantiveCommands
-    && isVerbatimConfigInspectionCommand(input);
-  if (opts.raw || requiresVerbatimOutput) {
+  const needsBuildFailureSelection = (classification.matchedReducer === "task/make"
+    || classification.matchedReducer === "devops/docker-build") && reducerInput.exitCode !== 0;
+  const buildFailure = needsBuildFailureSelection && !opts.raw
+    ? buildNamedBuildFailureSummary(reducerInput.exitCode, rawText, maxInlineChars, opts.noOmit)
+    : null;
+  const matchedRule = resolvedMatch?.rule
+    ?? rules.find((rule) => rule.rule.id === classification.matchedReducer)
+    ?? rules.find((rule) => rule.rule.id === "generic/fallback");
+  const hasNulOutput = rawText.includes("\0");
+  const requiresVerbatimOutput = (matchedRule && shouldPassThrough(matchedRule, reducerInput, plainText))
+    || isMachineReadableGitInspectionCommand(input, hasNulOutput)
+    || (hasNulOutput && isRepositoryInventoryCommand(reducerInput))
+    || hasCustomInventoryOutput(normalizedInput)
+    || (!multipleSubstantiveCommands && (isRepositoryContentCommand(input) || isVerbatimConfigInspectionCommand(input)))
+    || (needsBuildFailureSelection && !buildFailure);
+  if (opts.raw || requiresVerbatimOutput) return verbatimResult();
+
+  async function verbatimResult(): Promise<CompactResult> {
     const rawRef = opts.store
       ? await storeArtifact(
           {
@@ -432,7 +498,7 @@ export async function reduceExecutionWithRules(
 
   const inspectionSummary = multipleSubstantiveCommands
     ? null
-    : buildInspectionSummary(normalizedInput, rawText, opts.noOmit);
+    : buildInspectionSummary(input, rawText, opts.noOmit);
   if (inspectionSummary) {
     const summaryText = inspectionSummary.lines.join("\n").trim();
     const selectedText = clampTextMiddleWithMetadata(summaryText, maxInlineChars, opts.noOmit);
@@ -513,17 +579,14 @@ export async function reduceExecutionWithRules(
     };
   }
 
-  const matchedRule = rules.find((rule) => rule.rule.id === classification.matchedReducer)
-    ?? rules.find((rule) => rule.rule.id === "generic/fallback");
-
   if (!matchedRule) {
     throw new Error("missing generic fallback rule");
   }
 
-  const failureSummary = classification.matchedReducer === "generic/fallback"
+  const failureSummary = buildFailure ?? (classification.matchedReducer === "generic/fallback"
     ? buildGithubActionsFailureSummary(reducerInput, rawText, opts.noOmit)
       ?? buildFailureSummary(reducerInput, rawText, maxInlineChars, opts.noOmit)
-    : null;
+    : null);
   if (failureSummary) {
     const inlineText = clampTextMiddleWithMetadata(failureSummary.text, maxInlineChars, opts.noOmit);
     const reducedChars = countTextChars(inlineText.text);
@@ -619,7 +682,9 @@ export async function reduceExecutionWithRules(
     }
   }
 
-  const { summary, facts, compaction } = applyRule(matchedRule, reducerInput, rawText, opts.noOmit, maxInlineChars);
+  const reduced = applyRule(matchedRule, reducerInput, rawText, opts.noOmit, maxInlineChars);
+  if (!reduced) return verbatimResult();
+  const { summary, facts, compaction } = reduced;
   const compactText = formatInline(
     classification,
     reducerInput,
@@ -627,7 +692,13 @@ export async function reduceExecutionWithRules(
     facts,
     opts.noOmit,
   );
-  const selectedText = selectInlineText(classification, reducerInput, rawText, measuredRawChars, compactText, maxInlineChars, compaction, opts.noOmit);
+  const selectedText = reduced.completeLines
+    ? { text: summary, compaction }
+    : selectInlineText(classification, reducerInput, rawText, measuredRawChars, compactText, maxInlineChars, compaction, opts.noOmit);
+  // Clipping an unused-variable list can split a location from its suggested rename.
+  if (matchedRule.rule.id === "formal/lean" && !opts.noOmit && countTextChars(selectedText.text) > maxInlineChars) {
+    return verbatimResult();
+  }
   const clamp = classification.family === "help" || selectedText.text.includes("\n") ? clampTextMiddleWithMetadata : clampTextWithMetadata;
   const inlineText = clamp(selectedText.text, maxInlineChars, opts.noOmit);
   const reducedChars = countTextChars(inlineText.text);
