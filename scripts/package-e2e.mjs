@@ -33,10 +33,14 @@ function smoke(cli, packageRoot, installed) {
   const assets = installed ? join(packageRoot, "node_modules", manifest.name) : packageRoot;
   for (const path of ["python/pyproject.toml", "python/tokenjuice_integrations/bridge.py",
     "python/tokenjuice_integrations/langchain.py", "python/tokenjuice_integrations/fastmcp.py",
-    "hosts/hermes/bundle/plugin.yaml", "hosts/hermes/bundle/__init__.py"]) {
+    "hosts/deveco/extension/runtime.js", "hosts/hermes/bundle/plugin.yaml", "hosts/hermes/bundle/__init__.py",
+    "hosts/minimax-code/bundle/.minimax-plugin/plugin.json", "hosts/minimax-code/bundle/hooks/hooks.json"]) {
     assert.ok(existsSync(join(assets, "dist", path)), `packaged integration asset missing: ${path}`);
   }
   assert.equal(run(cli, ["--version"]).trim(), manifest.version);
+  // This path needs the bundled TOML parser even without development dependencies.
+  run(cli, ["install", "agent-layer"]);
+  assert.equal(JSON.parse(run(cli, ["doctor", "agent-layer", "--format", "json"])).status, "ok");
   const baseline = run("find", ["fixtures", "-type", "f"]);
   const compacted = run(cli, ["wrap", "--", "find", "fixtures", "-type", "f"]);
   assert.match(compacted, /80 matches/u);
@@ -70,6 +74,10 @@ try {
   assert.notEqual(process.platform, "win32", "this fixture requires a POSIX shell");
   for (const path of [project, env.HOME, env.TMPDIR, join(project, "fixtures")]) await mkdir(path, { recursive: true });
   await writeFile(env.npm_config_userconfig, "");
+  const layer = join(project, ".agent-layer");
+  await mkdir(layer);
+  await writeFile(join(layer, "al.version"), "1.9.5\n");
+  await writeFile(join(layer, "config.toml"), '[[instructions.local]]\nselectors = ["tokenjuice.md"]\norder = 40\n');
   await Promise.all(Array.from({ length: 80 }, (_, i) => writeFile(join(project, "fixtures", `example-${i}.json`), "{}\n")));
   await writeFile(join(project, "exact.txt"), "  exact content\r\ntrailing blanks\n\n");
 
@@ -90,7 +98,7 @@ try {
   run("npm", ["install", "--prefix", installed, "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--omit=dev", packed]);
   assert.equal(run(join(installed, "node_modules/.bin/tokenjuice"), ["--version"]).trim(), manifest.version);
   smoke(join(installed, "node_modules/.bin", manifest.name), installed, true);
-  process.stdout.write(`${JSON.stringify({ ok: true, version: manifest.version, packages: ["release-tarball", "installed-npm"], checks: ["version", "compaction", "exact-read", "raw", "failure-streams", "library-exports"] })}\n`);
+  process.stdout.write(`${JSON.stringify({ ok: true, version: manifest.version, packages: ["release-tarball", "installed-npm"], checks: ["version", "compaction", "exact-read", "raw", "failure-streams", "library-exports", "agent-layer"] })}\n`);
 } finally {
   await rm(root, { recursive: true, force: true });
 }

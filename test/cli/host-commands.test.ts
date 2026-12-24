@@ -4,6 +4,13 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import {
+  createMemoryWorkspace,
+  seedAetherSettings,
+  seedAgentLayerProject,
+  seedAgentsMeshProject,
+} from "../hosts/project-fixtures.js";
+
 // Characterization tests for the per-host install, uninstall, and doctor
 // commands. Each target runs in its own throwaway HOME and project directory,
 // and the full transcript (exit codes, stdout, stderr) is pinned by snapshot so
@@ -30,6 +37,7 @@ const HOST_TARGETS = [
   "aimemoryprotocol",
   "amazon-q",
   "amp",
+  "atomcode",
   "ante",
   "antigravity",
   "anywhere-agents",
@@ -50,6 +58,7 @@ const HOST_TARGETS = [
   "codebuddy",
   "codebuff",
   "codegen",
+  "codely-cli",
   "coder-agents",
   "coderabbit",
   "coderagents",
@@ -59,19 +68,24 @@ const HOST_TARGETS = [
   "continue",
   "copilot-agent",
   "copilot-cli",
+  "craft-agents",
   "crush",
   "cursor",
   "deepagents",
+  "deveco",
   "devin",
   "docker-agent",
   "dockeragent",
   "dot-agents",
   "droid",
   "eca",
+  "nanobot",
   "elyra",
+  "empryo",
   "firebase-studio",
   "forge-code",
   "forgecode",
+  "fx",
   "gemini-cli",
   "gitlab-duo",
   "goose",
@@ -94,31 +108,44 @@ const HOST_TARGETS = [
   "localcode",
   "mcp-agent",
   "mcpagent",
+  "mimo-code",
+  "miniq",
   "mini-swe-agent",
   "mini-sweagent",
+  "mister-morph",
   "mistral-vibe",
   "mistralvibe",
+  "muse-code",
   "mux",
   "novakit",
   "ona",
   "open-interpreter",
   "opencode",
+  "opencode-v2",
   "openhands",
   "openinterpreter",
   "openwebui",
+  "omo",
+  "paimon",
   "pi",
   "pi-go",
   "pigo",
   "plandex",
   "qoder",
+  "qoder-cli",
+  "qoderwork",
   "qodo",
   "qwen-code",
+  "qwenwork",
   "replit",
   "replit-agent",
   "roo",
   "rovo",
   "rovo-dev",
   "ruler",
+  "shelley",
+  "snow-cli",
+  "soulforge",
   "stagewise",
   "swe-agent",
   "sweagent",
@@ -131,9 +158,10 @@ const HOST_TARGETS = [
   "windsurf",
   "zed",
   "zencoder",
+  "zcode",
 ] as const;
 
-const PATH_ENV_KEYS = ["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"];
+const PATH_ENV_KEYS = ["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA", "SNOW_CONFIG_DIR", "PAIMON_CONFIG_HOME", "MISTER_MORPH_FILE_STATE_DIR"];
 
 let savedEnv: NodeJS.ProcessEnv;
 let savedCwd: string;
@@ -170,11 +198,10 @@ async function enterSandbox(): Promise<string> {
   await Promise.all([mkdir(home), mkdir(project), mkdir(bin)]);
 
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(savedEnv)) {
-    if (key.startsWith("TOKENJUICE_") || key.endsWith("_PROJECT_DIR") || key.endsWith("_HOME") || key.startsWith("XDG_")) {
-      continue;
-    }
-    env[key] = value;
+  // Host-specific overrides such as MEMORY_DIR can point at real user files.
+  for (const key of ["CI", "NODE_ENV", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"]) {
+    const value = savedEnv[key];
+    if (value !== undefined) env[key] = value;
   }
   for (const key of PATH_ENV_KEYS) {
     env[key] = home;
@@ -185,6 +212,8 @@ async function enterSandbox(): Promise<string> {
   env.XDG_CACHE_HOME = join(home, ".cache");
   env.PATH = bin;
   env.SHELL = "/bin/sh";
+  env.TOKENJUICE_CRAFT_WORKSPACE = project;
+  env.NANOBOT_WORKSPACE = project;
   env.TOKENJUICE_ARTIFACT_DIR = join(root, "artifacts");
   replaceEnv(env);
   process.chdir(project);
@@ -229,8 +258,9 @@ async function run(main: Main, argv: string[], root: string): Promise<string> {
   return normalize(`$ tokenjuice ${argv.join(" ")}\n${chunks.join("")}${status}\n`, root);
 }
 
-async function transcript(target: string): Promise<string> {
+async function transcript(target: string, initialize?: (project: string) => Promise<unknown>): Promise<string> {
   const root = await enterSandbox();
+  await initialize?.(process.cwd());
   const main = await loadMain();
   const steps = [
     ["doctor", target],
@@ -249,11 +279,63 @@ async function transcript(target: string): Promise<string> {
   return parts.join("\n");
 }
 
+// Empty projects exercise the prerequisite errors for these targets.
+const seedMemory = (project: string) => createMemoryWorkspace(join(project, ".memories"));
+const initializedProjects = [
+  { target: "aether", initialize: seedAetherSettings },
+  { target: "agent-layer", initialize: seedAgentLayerProject },
+  { target: "agentsmesh", initialize: seedAgentsMeshProject },
+  { target: "ai-memory-protocol", initialize: seedMemory },
+  { target: "aimemoryprotocol", initialize: seedMemory },
+  { target: "copilot-agent", initialize: (project: string) => mkdir(join(project, ".git")) },
+];
+
+it.each(initializedProjects)("installs and removes $target in an initialized project", async ({ target, initialize }) => {
+  const output = await transcript(target, initialize);
+  expect(output.match(/^(?:exit|throws) .*$/gmu)).toEqual(Array(8).fill("exit 0"));
+  expect(output.match(/health: \w+/gu)).toEqual(["health: disabled", "health: ok", "health: disabled"]);
+  expect(output).toContain('"status": "ok"');
+});
+
 // Host config locations are platform-specific, so the pinned transcripts are
 // Linux-only (CI runs on ubuntu-latest).
 describe.skipIf(process.platform !== "linux")("host CLI commands", () => {
+  it("covers every registered host and alias across all lifecycle commands", async () => {
+    await enterSandbox();
+    vi.resetModules();
+    const { installCommands } = await import("../../src/cli/install-commands.js");
+    const { uninstallCommands } = await import("../../src/cli/uninstall-commands.js");
+    const { doctorCommands } = await import("../../src/cli/doctor-commands.js");
+    const targets = [...HOST_TARGETS].sort();
+    expect([...installCommands.keys()].sort()).toEqual(targets);
+    expect([...uninstallCommands.keys()].sort()).toEqual(targets);
+    expect([...doctorCommands.keys()].sort()).toEqual([...targets, "hooks"].sort());
+  });
+
   it.each(HOST_TARGETS)("install, doctor, and uninstall %s", async (target) => {
     expect(await transcript(target)).toMatchSnapshot();
+  });
+
+  it("lists available installs and aliases while keeping retired hooks discoverable for cleanup", async () => {
+    const root = await enterSandbox();
+    const main = await loadMain();
+    const help = await run(main, ["--help"], root);
+    const { installCommands } = await import("../../src/cli/install-commands.js");
+    const { uninstallCommands } = await import("../../src/cli/uninstall-commands.js");
+    const { doctorCommands } = await import("../../src/cli/doctor-commands.js");
+    const retired = new Set(["command-code", "commandcode", "grok-cli", "kimi", "mux", "openhands"]);
+    const listedNames = (action: string) => help.split("\n")
+      .filter((line) => line.startsWith(`  tokenjuice ${action} `))
+      .flatMap((line) => [line.trim().split(/\s+/u)[2], ...(line.match(/\(aliases: (.+)\)$/u)?.[1]?.split(", ") ?? [])])
+      .sort();
+    expect(listedNames("install")).toEqual([...installCommands.keys()].filter((name) => !retired.has(name)).sort());
+    expect(listedNames("uninstall")).toEqual([...uninstallCommands.keys()].sort());
+    expect(help).toContain(`doctor [file|${[...doctorCommands.keys()].sort().join("|")}]`);
+    expect(help).toContain("install empryo [--local] (aliases: soulforge)");
+    expect(help).toContain("install codex [--local] [--no-omit]");
+    expect(help).toContain("install pi [--local] [--skip-command <name>]");
+    expect(help).toContain("uninstall craft-agents <workspace-dir>");
+    expect(help).not.toContain("uninstall qoder-cli [--local]");
   });
 
   it("rejects unknown or missing targets", async () => {

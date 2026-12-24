@@ -1,10 +1,23 @@
 import type { ClassificationResult, CompiledRule, JsonRule, ToolExecutionInput } from "../types.js";
 
-import { getGitSubcommand } from "./command-identity.js";
+import { getCommandName, getGitSubcommand } from "./command-identity.js";
 import { deriveCommandMatchCandidates, type CommandMatchCandidate } from "./command-match.js";
+import { matchesJavaLauncher } from "./java-launcher.js";
 
 function includesAll(argv: string[], expected: string[]): boolean {
   return expected.every((part) => argv.includes(part));
+}
+
+function matchingPrefixLength(argv: string[], prefixes: string[][]): number {
+  const executable = getCommandName(argv);
+  let longest = 0;
+  for (const prefix of prefixes) {
+    if (prefix.length <= longest || prefix.length > argv.length) continue;
+    if (prefix.every((part, index) => part === argv[index] || (index === 0 && part === executable))) {
+      longest = prefix.length;
+    }
+  }
+  return longest;
 }
 
 function isWordLikeChar(char: string | undefined): boolean {
@@ -99,7 +112,15 @@ export function matchesRule(ruleLike: RuleLike, input: ToolExecutionInput): bool
     return false;
   }
 
+  if (rule.match.java && !matchesJavaLauncher(argv, rule.match.java)) {
+    return false;
+  }
+
   if (rule.match.argv0 && !rule.match.argv0.includes(argv[0] ?? "")) {
+    return false;
+  }
+
+  if (rule.match.argvPrefixes && !matchingPrefixLength(argv, rule.match.argvPrefixes)) {
     return false;
   }
 
@@ -126,11 +147,14 @@ export function matchesRule(ruleLike: RuleLike, input: ToolExecutionInput): bool
   return true;
 }
 
-function scoreRule(ruleLike: RuleLike): number {
+function scoreRule(ruleLike: RuleLike, argv: string[]): number {
   const rule = getJsonRule(ruleLike);
+  const prefixLength = rule.match.argvPrefixes ? matchingPrefixLength(argv, rule.match.argvPrefixes) : 0;
   return (
     (rule.priority ?? 0) * 1000
-    + (rule.match.argv0?.length ?? 0) * 100
+    + (rule.match.java ? 150 : 0)
+    + (rule.match.argv0?.length ? 100 : 0)
+    + (prefixLength ? 100 + (prefixLength - 1) * 50 : 0)
     + (rule.match.gitSubcommands?.length ?? 0) * 60
     + (rule.match.argvIncludes?.reduce((sum, parts) => sum + parts.length, 0) ?? 0) * 40
     + (rule.match.argvIncludesAny?.reduce((sum, parts) => sum + parts.length, 0) ?? 0) * 35
@@ -141,7 +165,7 @@ function scoreRule(ruleLike: RuleLike): number {
 }
 
 function compareSelections(left: RuleMatchSelection<RuleLike>, right: RuleMatchSelection<RuleLike>): number {
-  const scoreDiff = scoreRule(right.rule) - scoreRule(left.rule);
+  const scoreDiff = scoreRule(right.rule, right.candidate.argv) - scoreRule(left.rule, left.candidate.argv);
   if (scoreDiff !== 0) {
     return scoreDiff;
   }

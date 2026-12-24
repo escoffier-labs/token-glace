@@ -285,6 +285,7 @@ describe("reduceExecution", () => {
     expect(metadata[0]?.path).toBeUndefined();
     expect(metadata[0]?.metadata.command).toBeUndefined();
     expect(metadata[0]?.metadata.commandFamily).toBe("git");
+    expect(metadata[0]?.metadata.classification.matchedCommand).toBeUndefined();
     expect(stats.daily).toHaveLength(1);
     expect(stats.daily[0]?.count).toBe(1);
   });
@@ -628,6 +629,22 @@ describe("reduceExecution", () => {
     expect(result.stats.ratio).toBeLessThan(0.5);
   });
 
+  it.each([
+    { command: "ls -1", counter: "item", excluded: "total 128" },
+    { command: "fd --type file", counter: "path", excluded: "[fd error]: not found" },
+    { command: "fdfind --type file", counter: "path", excluded: "fd: not found" },
+    { command: "rg --files", counter: "path", excluded: "rg: inaccessible" },
+    { command: "git ls-files", counter: "path", excluded: "fatal: not a git repository" },
+  ])("counts single-character names in $command", async ({ command, counter, excluded }) => {
+    const result = await reduceExecution({
+      toolName: "exec",
+      command,
+      combinedText: ["a", "5", excluded, "  ", "two words", "z"].join("\n"),
+      exitCode: 0,
+    });
+    expect(result.facts?.[counter]).toBe(4);
+  });
+
   it("does not treat unrelated git commands containing ls-files as git ls-files inventory", async () => {
     const result = await reduceExecution({
       toolName: "exec",
@@ -661,6 +678,38 @@ describe("reduceExecution", () => {
     expect(result.classification.matchedReducer).toBe("filesystem/rg-files");
     expect(result.facts?.path).toBe(2);
     expect(result.facts?.error).toBe(0);
+  });
+
+  it.each([
+    "fd -x cat",
+    "fd -Xcat",
+    "fd -Hixcat",
+    "fd -Ix cat",
+    "fd -Il",
+    "fdfind --exec=cat",
+    "env LC_ALL=C fd --exec-batch cat",
+    "bash -lc 'fd -X cat'",
+    "fd -x cat | head -100",
+    "find . -ls",
+    "env LC_ALL=C /usr/bin/find . -ls",
+    "env LC_ALL=C find . -type f -exec cat {} +",
+    "env LC_ALL=C /usr/bin/find . -printf '%p'",
+    "/usr/bin/fd --format={}",
+    "fd --format '{/}'",
+    "fd -l",
+    "fd --list-details",
+  ])("preserves custom output from %s", async (command) => {
+    const combinedText = " first line\r\n\nlast line\t\n".repeat(100);
+    const result = await reduceExecution({ toolName: "exec", command, combinedText, exitCode: 0 }, { maxInlineChars: 120 });
+    expect(result.inlineText).toBe(combinedText);
+    expect(result.stats.ratio).toBe(1);
+  });
+
+  it.each(["fd -ejsx", "fd -Etext", "fd -- -x"])("still counts plain paths from %s", async (command) => {
+    const combinedText = Array.from({ length: 90 }, (_, i) => `src/component-${i}.jsx`).join("\n");
+    const result = await reduceExecution({ toolName: "exec", command, combinedText, exitCode: 0 });
+    expect(result.facts?.path).toBe(90);
+    expect(result.stats.ratio).toBeLessThan(0.5);
   });
 
   it("does not count normal fd paths containing error as errors", async () => {
@@ -2651,12 +2700,14 @@ describe("reduceExecution", () => {
         progress,
         "#2 DONE 18.2s",
         "#3 [3/5] RUN pnpm build",
+        "#3 0.300 src/main.ts:2:7: error TS2322: Type 'string' is not assignable to type 'number'.",
         "#3 ERROR: process \"/bin/sh -c pnpm build\" did not complete successfully",
       ].join("\n"),
       exitCode: 1,
     });
 
     expect(result.classification.matchedReducer).toBe("devops/docker-build");
+    expect(result.inlineText).toContain("error TS2322");
     expect(result.inlineText).toContain("#3 ERROR");
     expect(result.stats.ratio).toBeLessThan(0.5);
   });
@@ -2998,11 +3049,11 @@ describe("reduceExecution", () => {
     expect(result.stats.ratio).toBeLessThan(0.2);
   });
 
-  it("compresses large find output while counting matches", async () => {
+  it.each(["find", "/bin/find", "/usr/bin/find"])("counts matches from %s", async (find) => {
     const result = await reduceExecution({
       toolName: "exec",
-      command: "find . -name '*.ts'",
-      argv: ["find", ".", "-name", "*.ts"],
+      command: `${find} . -name '*.ts'`,
+      argv: [find, ".", "-name", "*.ts"],
       combinedText: Array.from({ length: 170 }, (_, index) => `./src/file-${index}.ts`).join("\n"),
       exitCode: 0,
     });
@@ -3011,6 +3062,54 @@ describe("reduceExecution", () => {
     expect(result.facts?.match).toBe(170);
     expect(result.inlineText).toContain("170 matches");
     expect(result.stats.ratio).toBeLessThan(0.15);
+  });
+
+  it.each([
+    ["find", ".", "-exec", "cat", "{}", "+"],
+    ["/usr/bin/find", ".", "-execdir", "cat", "{}", ";"],
+    ["/bin/find", ".", "-ok", "cat", "{}", ";"],
+    ["find", ".", "-okdir", "cat", "{}", ";"],
+    ["/usr/bin/find", ".", "-printf", "%p\n"],
+    ["/bin/find", ".", "-print0"],
+  ])("preserves action output for %s %s %s", async (...argv) => {
+    const raw = "  exact text\r\nline two\n\n".repeat(100) + (argv.includes("-print0") ? "a\0b\0" : "");
+    const result = await reduceExecution({ toolName: "exec", argv, combinedText: raw, exitCode: 0 });
+    expect(result.inlineText).toBe(raw);
+  });
+
+  it("counts the starting directory and single-character paths", async () => {
+    const paths = [".", "./a", ...Array.from({ length: 79 }, (_, i) => `./entry-${i}`), "a"];
+    const result = await reduceExecution({
+      toolName: "exec",
+      argv: ["/usr/bin/find", ".", "a"],
+      combinedText: paths.join("\n"),
+      exitCode: 0,
+    });
+    expect(result.facts?.match).toBe(paths.length);
+  });
+
+  it("keeps a system find diagnostic out of the path count", async () => {
+    const message = "/usr/bin/find: src/private: Permission denied";
+    const paths = Array.from({ length: 80 }, (_, i) => `src/file-${i}`);
+    const result = await reduceExecution({
+      toolName: "exec",
+      command: "/usr/bin/find src -type f",
+      combinedText: [...paths, message].join("\n"),
+      exitCode: 1,
+    });
+    expect(result.facts?.match).toBe(80);
+    expect(result.facts?.["permission denied"]).toBe(1);
+    expect(result.inlineText).toContain(message);
+  });
+
+  it("does not select the system find rule for a project executable", async () => {
+    const result = await reduceExecution({
+      toolName: "exec",
+      argv: ["./tools/find", "."],
+      combinedText: "project-specific output\n".repeat(100),
+      exitCode: 0,
+    });
+    expect(result.classification.matchedReducer).not.toBe("filesystem/find");
   });
 
   it("compresses large ls output while counting items", async () => {

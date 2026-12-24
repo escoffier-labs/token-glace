@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -48,6 +48,18 @@ function isTokenjuiceMiniSweAgentConfigText(text: string): boolean {
   return text.includes(TOKENJUICE_MINI_SWE_AGENT_MARKER);
 }
 
+// The published XML template through v0.11.3 differs from today's JSON fragment.
+// Ignore only its optional second line recording the original backup.
+function matchesLegacyXml(text: string): boolean {
+  const suffix = readRestoreBackupSuffix(text);
+  const header = `# ${TOKENJUICE_MINI_SWE_AGENT_MARKER}\n`;
+  const normalized = suffix
+    ? text.replace(`${header}${TOKENJUICE_MINI_SWE_AGENT_RESTORE_BACKUP_MARKER_PREFIX}${suffix}\n`, header)
+    : text;
+  return createHash("sha256").update(normalized).digest("hex")
+    === "37cf197d69a1d230e7c4a0d973fbe35b96b741eced3014336b57d2b45ae71b80";
+}
+
 function readRestoreBackupSuffix(text: string): string | undefined {
   const match = text.match(/^# tokenjuice:mini-swe-agent-restore-backup=(\.bak(?:\.\d+)?)$/mu);
   return match?.[1];
@@ -80,32 +92,18 @@ function buildMiniSweAgentConfig(
     "# Load with: mini -c mini.yaml -c .mini-swe-agent/tokenjuice.yaml",
     "model:",
     "  observation_template: |",
-    "    {%- if output.exception_info -%}",
-    "    <exception>{{ output.exception_info }}</exception>",
-    "    {%- endif -%}",
-    "    <returncode>{{ output.returncode }}</returncode>",
-    "    {%- if output.output | length < 10000 -%}",
-    "    <output>",
-    "    {{ output.output -}}",
-    "    </output>",
-    "    {%- else -%}",
-    "    <warning>",
-    "    The previous command output was too long for direct context.",
-    `    ${TOKENJUICE_MINI_SWE_AGENT_MARKER}.`,
-    "    For future terminal commands likely to produce long output, rerun them through:",
-    `      ${TOKENJUICE_WRAP_COMMAND}`,
-    "    If raw bytes are required, rerun with exactly:",
-    `      ${TOKENJUICE_RAW_COMMAND}`,
-    "    You can also narrow file reads with sed/head/tail, or redirect output to a file and search within it.",
-    "    </warning>",
-    "    <output_head>",
-    "    {{ output.output[:5000] }}",
-    "    </output_head>",
-    "    <elided_chars>{{ output.output | length - 10000 }} characters elided</elided_chars>",
-    "    <output_tail>",
-    "    {{ output.output[-5000:] }}",
-    "    </output_tail>",
-    "    {%- endif -%}",
+    "    {",
+    '      "returncode": {{ output.returncode }},',
+    "      {%- if output.output | length <= 10000 %}",
+    '      "output": {{ output.output | tojson }}',
+    "      {%- else %}",
+    '      "output_head": {{ output.output[:5000] | tojson }},',
+    '      "output_tail": {{ output.output[-5000:] | tojson }},',
+    '      "elided_chars": {{ output.output | length - 10000 }},',
+    `      "warning": "For noisy commands use ${TOKENJUICE_WRAP_COMMAND}. To bypass tokenjuice use ${TOKENJUICE_RAW_COMMAND}. Narrow long reads because mini still limits observations."`,
+    "      {%- endif %}",
+    '      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}',
+    "    }",
     "",
     "# Agent-facing fallback guidance for tasks that load this fragment into context.",
     "# Keep this in sync with the observation template above.",
@@ -121,6 +119,7 @@ function buildMiniSweAgentConfig(
 const restorableCommands = createRestorableInstructionCommands({
   buildText: buildMiniSweAgentConfig,
   isManagedText: isTokenjuiceMiniSweAgentConfigText,
+  isLegacyText: matchesLegacyXml,
   readRestoreBackupSuffix,
   writeWithoutBackup: writeMiniSweAgentConfigWithoutBackup,
 });
@@ -165,6 +164,10 @@ export async function doctorMiniSweAgentConfig(
     configuredLabel: "mini-SWE-agent config",
     singular: true,
     additionalRequired: [
+      {
+        requiredText: "output.output | tojson",
+        missingIssue: "configured mini-SWE-agent config is missing JSON observation encoding",
+      },
       {
         requiredText: TOKENJUICE_MINI_SWE_AGENT_MARKER,
         missingIssue: "configured mini-SWE-agent config does not look like the tokenjuice fragment",

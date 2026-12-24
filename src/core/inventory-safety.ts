@@ -2,6 +2,8 @@ import {
   getCommandName,
   getGitSubcommand,
   isFileContentInspectionCommand,
+  isMachineReadableGitInspectionCommand,
+  isPackageLockSummaryInspectionCommand,
 } from "./command-identity.js";
 import { getEffectiveCommandArgv } from "./command-match.js";
 import {
@@ -21,8 +23,7 @@ type StdinFilterSpec = {
 
 const REPO_INVENTORY_COMMANDS = new Set(["find", "fd", "fdfind", "ls"]);
 const REPO_INSPECTION_ONLY_COMMANDS = new Set(["tree"]);
-const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
-const FD_EXEC_OPTIONS = new Set(["-x", "--exec", "-X", "--exec-batch"]);
+const FIND_OUTPUT_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir", "-ls", "-printf", "-print0"]);
 const HEAD_FILTER: StdinFilterSpec = {
   flags: ["-q", "-v", "-z"],
   valueFlags: ["-n", "-c", "--lines", "--bytes"],
@@ -109,6 +110,7 @@ export type InspectionCommandPolicy = "compact-all" | "skip-all" | "skip-file-co
 export type InspectionCommandSkipReason =
   | "inspection-command"
   | "file-content-inspection-command"
+  | "machine-readable-git-command"
   | "sequential-inventory-command"
   | "unsafe-inventory-pipeline";
 
@@ -294,15 +296,19 @@ function isSafeSedInventoryFilter(argv: string[]): boolean {
   });
 }
 
-function isSafeRepositoryInventorySource(argv: string[]): boolean {
-  const commandName = getCommandName(argv);
-  if (commandName === "find") {
-    return argv.every((arg) => !FIND_EXEC_ACTIONS.has(arg));
+export function hasCustomInventoryOutput(input: Pick<ToolExecutionInput, "argv" | "command">): boolean {
+  const argv = input.argv?.length ? input.argv : getRepositoryInventorySourceArgv(input.command ?? "");
+  const name = getCommandName(argv);
+  if (name === "find") return argv.some((arg) => FIND_OUTPUT_ACTIONS.has(arg));
+  if (name !== "fd" && name !== "fdfind") return false;
+  for (const arg of argv.slice(1)) {
+    if (arg === "--") break;
+    // Only skip switches without values. In "-ejsx", x belongs to the extension.
+    if (/^-[HIusigFaLp01q]*[xXl]/u.test(arg) || /^--(?:exec(?:-batch)?|format|list-details)(?:=|$)/u.test(arg)) {
+      return true;
+    }
   }
-  if (commandName === "fd" || commandName === "fdfind") {
-    return argv.every((arg) => !FD_EXEC_OPTIONS.has(arg) && !arg.startsWith("--exec=") && !arg.startsWith("--exec-batch="));
-  }
-  return true;
+  return false;
 }
 
 export function isRepositoryInventoryCommand(input: Pick<ToolExecutionInput, "argv" | "command">): boolean {
@@ -333,7 +339,7 @@ export function getRepositoryInventorySafety(command: string): RepositoryInvento
   if (!isRepositoryInventoryCommand({ argv: sourceArgv })) {
     return "not-inventory";
   }
-  if (!isSafeRepositoryInventorySource(sourceArgv)) {
+  if (hasCustomInventoryOutput({ argv: sourceArgv })) {
     return "unsafe-pipeline";
   }
   if (hasSequentialShellCommands(effectiveCommand)) {
@@ -377,11 +383,6 @@ function isPreparedRepositoryInspection(analysis: { argv: string[]; fileContent:
   return false;
 }
 
-function hasCommandOnlyFileContentSummary(command: string): boolean {
-  const effectiveCommand = stripLeadingCdPrefix(command);
-  return /\bpackage-lock\.json\b/u.test(effectiveCommand);
-}
-
 export function getSafeRepositoryInventorySourceArgv(command: string): string[] | null {
   return getRepositoryInventorySafety(command) === "safe"
     ? getRepositoryInventorySourceArgv(command)
@@ -392,6 +393,9 @@ export function getInspectionCommandSkipReason(
   command: string,
   policy: InspectionCommandPolicy,
 ): InspectionCommandSkipReason | null {
+  if (isMachineReadableGitInspectionCommand({ command })) {
+    return "machine-readable-git-command";
+  }
   if (policy === "compact-all") {
     return null;
   }
@@ -401,7 +405,7 @@ export function getInspectionCommandSkipReason(
   }
 
   const fileContent = isFileContentInspectionCommand({ command });
-  if (fileContent && !hasCommandOnlyFileContentSummary(command)) {
+  if (fileContent && !isPackageLockSummaryInspectionCommand({ command })) {
     return "file-content-inspection-command";
   }
 

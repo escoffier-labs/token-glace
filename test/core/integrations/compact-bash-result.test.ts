@@ -42,6 +42,8 @@ describe("compactBashResult", () => {
     "node '/workspace/token-glace/dist/cli/main.js' wrap --raw -- find fixtures -type f",
     "/usr/local/bin/tokenjuice wrap --full -- find fixtures -type f",
     "node '/workspace/tokenjuice/dist/cli/main.js' wrap --raw -- find fixtures -type f",
+    "'/opt/bin/node' '/workspace/local build/dist/cli/main.js' wrap --raw -- find fixtures -type f",
+    "node dist/cli/main.js wrap --full -- find fixtures -type f",
     "env DEBUG=1 bash -lc 'tokenjuice wrap --raw -- find fixtures -type f'",
   ])("preserves explicit raw output after the tool executes: %s", async (command) => {
     const text = Array.from({ length: 80 }, (_, index) => `fixtures/example-${index}.json`).join("\n");
@@ -54,6 +56,9 @@ describe("compactBashResult", () => {
     "tokenjuice wrap git diff --raw",
     "echo 'tokenjuice wrap --raw -- find fixtures'",
     "node /workspace/other.js wrap --raw -- find fixtures",
+    "node /workspace/other.js wrap --raw -- echo tokenjuice",
+    "node /workspace/notdist/cli/main.js wrap --raw -- find fixtures",
+    "node dist/cli/main.js wrap -- git diff --raw",
   ])("does not infer a raw bypass from command arguments: %s", async (command) => {
     const outcome = await compactBashResult({ source: "opencode", command, visibleText: "fixture output" });
     expect(outcome).not.toMatchObject({ reason: "raw-bypass" });
@@ -188,6 +193,19 @@ describe("compactBashResult", () => {
     });
   });
 
+  it.each(["compact-all", "allow-safe-inventory"] as const)("keeps NUL-separated paths under %s", async (inspectionPolicy) => {
+    const visibleText = Array.from({ length: 100 }, (_, i) => `src/file-\n${i}.ts\0`).join("");
+    const outcome = await compactBashResult({
+      source: "pi",
+      command: "rg --files -0",
+      visibleText,
+      inspectionPolicy,
+      recordStats: false,
+      maxInlineChars: 120,
+    });
+    expect(expectKeep(outcome).rawText).toBe(visibleText);
+  });
+
   it("allows safe inventory compaction under the safe-inventory inspection policy", async () => {
     const outcome = await compactBashResult({
       source: "pi",
@@ -311,11 +329,13 @@ describe("compactBashResult", () => {
     expect(kept.rawText).toBe(visibleText);
   });
 
-  it("keeps tree output raw under the safe-inventory inspection policy", async () => {
+  it.each(["tree", "tree src"])("keeps %s output raw under the safe-inventory inspection policy", async (command) => {
+    const files = Array.from({ length: 80 }, (_, index) => `    ├── file-${index}.ts`);
     const outcome = await compactBashResult({
       source: "pi",
-      command: "tree src",
-      visibleText: Array.from({ length: 40 }, (_, index) => `src/file-${index + 1}.ts`).join("\n"),
+      command,
+      visibleText: [command === "tree" ? "." : "src", "└── lib", ...files, "    └── last.ts", "", "2 directories, 81 files"].join("\n"),
+      exitCode: 0,
       inspectionPolicy: "allow-safe-inventory",
       genericFallbackMinSavedChars: 120,
       genericFallbackMaxRatio: 0.75,

@@ -8,214 +8,245 @@ usage:
   tokenjuice <command> ... [--trace]
   tokenjuice install adal
   tokenjuice install aether
-  tokenjuice install aictl
-  tokenjuice install ai-memory-protocol
-  tokenjuice install aider
   tokenjuice install agent-layer
-  tokenjuice install agentinit
+  tokenjuice install agentinit (aliases: agent-init)
   tokenjuice install agentlink
   tokenjuice install agentloom
   tokenjuice install agents-cli
-  tokenjuice install agents-md
+  tokenjuice install agents-md (aliases: agentsmd)
   tokenjuice install agentsge
   tokenjuice install agentsmesh
+  tokenjuice install ai-memory-protocol (aliases: aimemoryprotocol)
+  tokenjuice install aictl
+  tokenjuice install aider
   tokenjuice install amazon-q
   tokenjuice install amp
   tokenjuice install ante
   tokenjuice install antigravity
   tokenjuice install anywhere-agents
+  tokenjuice install atomcode
   tokenjuice install augment
   tokenjuice install avante
   tokenjuice install baz
   tokenjuice install bito
   tokenjuice install blackbox
   tokenjuice install blocks
-  tokenjuice install clawdbot
   tokenjuice install bob
   tokenjuice install builder
   tokenjuice install charlie
-  tokenjuice install codex [--local] [--no-omit]
-  tokenjuice install claude-code [--local] [--pre-tool-use]
+  tokenjuice install claude-code [--local]
+  tokenjuice install clawdbot
   tokenjuice install cline [--local]
   tokenjuice install codeant
+  tokenjuice install codebuddy [--local]
   tokenjuice install codebuff
   tokenjuice install codegen
-  tokenjuice install coder-agents
+  tokenjuice install codely-cli [--local]
+  tokenjuice install coder-agents (aliases: coderagents)
   tokenjuice install coderabbit
-  tokenjuice install codebuddy [--local]
+  tokenjuice install codex [--local] [--no-omit]
   tokenjuice install continue
   tokenjuice install copilot-agent [--local]
+  tokenjuice install copilot-cli [--local]
+  tokenjuice install craft-agents <workspace-dir>
   tokenjuice install crush
   tokenjuice install cursor [--local]
   tokenjuice install deepagents
+  tokenjuice install deveco [--local]
   tokenjuice install devin [--local]
+  tokenjuice install docker-agent (aliases: dockeragent, cagent)
   tokenjuice install dot-agents
-  tokenjuice install docker-agent
   tokenjuice install droid [--local]
   tokenjuice install eca
   tokenjuice install elyra
+  tokenjuice install empryo [--local] (aliases: soulforge)
   tokenjuice install firebase-studio
-  tokenjuice install forgecode
+  tokenjuice install forgecode (aliases: forge-code)
+  tokenjuice install fx
   tokenjuice install gemini-cli [--local]
   tokenjuice install gitlab-duo
   tokenjuice install goose
-  tokenjuice install greptile
-  tokenjuice install grok-build
-  tokenjuice install grok-bot
   tokenjuice install gptme
+  tokenjuice install greptile
+  tokenjuice install grok-bot (aliases: grokbot)
+  tokenjuice install grok-build
   tokenjuice install jean2
   tokenjuice install jetbrains-ai
-  tokenjuice install junie
   tokenjuice install jules
-  tokenjuice install leanctl
-  tokenjuice install kiro
+  tokenjuice install junie
   tokenjuice install kilo
-  tokenjuice install localcode
-  tokenjuice install mcp-agent
-  tokenjuice install mini-swe-agent
-  tokenjuice install swe-agent
-  tokenjuice install stagewise
-  tokenjuice install mistral-vibe
-  tokenjuice install mux [--local]
-  tokenjuice install novakit
+  tokenjuice install kiro
   tokenjuice install knowns
+  tokenjuice install leanctl
+  tokenjuice install localcode (aliases: local-code)
+  tokenjuice install mcp-agent (aliases: mcpagent)
+  tokenjuice install mimo-code [--local]
+  tokenjuice install mini-swe-agent (aliases: mini-sweagent)
+  tokenjuice install miniq
+  tokenjuice install mister-morph
+  tokenjuice install mistral-vibe (aliases: mistralvibe)
+  tokenjuice install muse-code
+  tokenjuice install nanobot
+  tokenjuice install novakit
+  tokenjuice install omo [--local]
   tokenjuice install ona
-  tokenjuice install open-interpreter
-  tokenjuice install openwebui
-  tokenjuice install pi [--local] [--skip-command <name>]
-  tokenjuice install pi-go
-  tokenjuice install plandex
-  tokenjuice install qodo
-  tokenjuice install qoder
-  tokenjuice install qoder-cli [--local]
-  tokenjuice install qwenwork
-  tokenjuice install qoderwork
-  tokenjuice install replit
+  tokenjuice install open-interpreter (aliases: openinterpreter)
   tokenjuice install opencode [--local]
   tokenjuice install opencode-v2 [--local]
+  tokenjuice install openwebui
+  tokenjuice install paimon
+  tokenjuice install pi [--local] [--skip-command <name>]
+  tokenjuice install pi-go (aliases: pigo)
+  tokenjuice install plandex
+  tokenjuice install qoder
+  tokenjuice install qoder-cli [--local]
+  tokenjuice install qoderwork
+  tokenjuice install qodo
   tokenjuice install qwen-code [--local]
+  tokenjuice install qwenwork
+  tokenjuice install replit (aliases: replit-agent)
   tokenjuice install roo
-  tokenjuice install rovo
+  tokenjuice install rovo (aliases: rovo-dev)
   tokenjuice install ruler
+  tokenjuice install shelley
+  tokenjuice install snow-cli [--local]
+  tokenjuice install stagewise
+  tokenjuice install swe-agent (aliases: sweagent)
   tokenjuice install tabby
   tokenjuice install tabnine
   tokenjuice install trae
   tokenjuice install uipath
   tokenjuice install vscode-copilot [--local]
   tokenjuice install warp
-  tokenjuice install copilot-cli [--local]
   tokenjuice install windsurf
+  tokenjuice install zcode [--local]
   tokenjuice install zed
   tokenjuice install zencoder
   tokenjuice uninstall adal
   tokenjuice uninstall aether
-  tokenjuice uninstall aictl
-  tokenjuice uninstall ai-memory-protocol
-  tokenjuice uninstall aider
   tokenjuice uninstall agent-layer
-  tokenjuice uninstall agentinit
+  tokenjuice uninstall agentinit (aliases: agent-init)
   tokenjuice uninstall agentlink
   tokenjuice uninstall agentloom
   tokenjuice uninstall agents-cli
-  tokenjuice uninstall agents-md
+  tokenjuice uninstall agents-md (aliases: agentsmd)
   tokenjuice uninstall agentsge
   tokenjuice uninstall agentsmesh
+  tokenjuice uninstall ai-memory-protocol (aliases: aimemoryprotocol)
+  tokenjuice uninstall aictl
+  tokenjuice uninstall aider
   tokenjuice uninstall amazon-q
   tokenjuice uninstall amp
   tokenjuice uninstall ante
   tokenjuice uninstall antigravity
   tokenjuice uninstall anywhere-agents
+  tokenjuice uninstall atomcode
   tokenjuice uninstall augment
   tokenjuice uninstall avante
   tokenjuice uninstall baz
   tokenjuice uninstall bito
   tokenjuice uninstall blackbox
   tokenjuice uninstall blocks
-  tokenjuice uninstall clawdbot
   tokenjuice uninstall bob
   tokenjuice uninstall builder
   tokenjuice uninstall charlie
-  tokenjuice uninstall codex
   tokenjuice uninstall claude-code
+  tokenjuice uninstall clawdbot
   tokenjuice uninstall cline
   tokenjuice uninstall codeant
+  tokenjuice uninstall codebuddy
   tokenjuice uninstall codebuff
   tokenjuice uninstall codegen
-  tokenjuice uninstall coder-agents
+  tokenjuice uninstall codely-cli
+  tokenjuice uninstall coder-agents (aliases: coderagents)
   tokenjuice uninstall coderabbit
-  tokenjuice uninstall codebuddy
-  tokenjuice uninstall command-code
+  tokenjuice uninstall codex
+  tokenjuice uninstall command-code (aliases: commandcode)
   tokenjuice uninstall continue
   tokenjuice uninstall copilot-agent
+  tokenjuice uninstall copilot-cli
+  tokenjuice uninstall craft-agents <workspace-dir>
   tokenjuice uninstall crush
   tokenjuice uninstall cursor
   tokenjuice uninstall deepagents
+  tokenjuice uninstall deveco
   tokenjuice uninstall devin
+  tokenjuice uninstall docker-agent (aliases: dockeragent, cagent)
   tokenjuice uninstall dot-agents
-  tokenjuice uninstall docker-agent
   tokenjuice uninstall droid
   tokenjuice uninstall eca
   tokenjuice uninstall elyra
+  tokenjuice uninstall empryo (aliases: soulforge)
   tokenjuice uninstall firebase-studio
-  tokenjuice uninstall forgecode
+  tokenjuice uninstall forgecode (aliases: forge-code)
+  tokenjuice uninstall fx
   tokenjuice uninstall gemini-cli
   tokenjuice uninstall gitlab-duo
   tokenjuice uninstall goose
-  tokenjuice uninstall greptile
-  tokenjuice uninstall grok-build
-  tokenjuice uninstall grok-bot
-  tokenjuice uninstall grok-cli
   tokenjuice uninstall gptme
+  tokenjuice uninstall greptile
+  tokenjuice uninstall grok-bot (aliases: grokbot)
+  tokenjuice uninstall grok-build
+  tokenjuice uninstall grok-cli
   tokenjuice uninstall jean2
   tokenjuice uninstall jetbrains-ai
-  tokenjuice uninstall junie
   tokenjuice uninstall jules
-  tokenjuice uninstall leanctl
-  tokenjuice uninstall knowns
+  tokenjuice uninstall junie
+  tokenjuice uninstall kilo
   tokenjuice uninstall kimi
   tokenjuice uninstall kiro
-  tokenjuice uninstall kilo
-  tokenjuice uninstall localcode
-  tokenjuice uninstall mcp-agent
-  tokenjuice uninstall mini-swe-agent
-  tokenjuice uninstall swe-agent
-  tokenjuice uninstall stagewise
-  tokenjuice uninstall mistral-vibe
+  tokenjuice uninstall knowns
+  tokenjuice uninstall leanctl
+  tokenjuice uninstall localcode (aliases: local-code)
+  tokenjuice uninstall mcp-agent (aliases: mcpagent)
+  tokenjuice uninstall mimo-code
+  tokenjuice uninstall mini-swe-agent (aliases: mini-sweagent)
+  tokenjuice uninstall miniq
+  tokenjuice uninstall mister-morph
+  tokenjuice uninstall mistral-vibe (aliases: mistralvibe)
+  tokenjuice uninstall muse-code
   tokenjuice uninstall mux
+  tokenjuice uninstall nanobot
   tokenjuice uninstall novakit
+  tokenjuice uninstall omo
   tokenjuice uninstall ona
-  tokenjuice uninstall openhands
-  tokenjuice uninstall open-interpreter
-  tokenjuice uninstall openwebui
-  tokenjuice uninstall pi
-  tokenjuice uninstall pi-go
+  tokenjuice uninstall open-interpreter (aliases: openinterpreter)
   tokenjuice uninstall opencode
   tokenjuice uninstall opencode-v2
+  tokenjuice uninstall openhands
+  tokenjuice uninstall openwebui
+  tokenjuice uninstall paimon
+  tokenjuice uninstall pi
+  tokenjuice uninstall pi-go (aliases: pigo)
   tokenjuice uninstall plandex
-  tokenjuice uninstall qodo
   tokenjuice uninstall qoder
-  tokenjuice uninstall qoder-cli [--local]
-  tokenjuice uninstall qwenwork
+  tokenjuice uninstall qoder-cli
   tokenjuice uninstall qoderwork
-  tokenjuice uninstall replit
+  tokenjuice uninstall qodo
   tokenjuice uninstall qwen-code
+  tokenjuice uninstall qwenwork
+  tokenjuice uninstall replit (aliases: replit-agent)
   tokenjuice uninstall roo
-  tokenjuice uninstall rovo
+  tokenjuice uninstall rovo (aliases: rovo-dev)
   tokenjuice uninstall ruler
+  tokenjuice uninstall shelley
+  tokenjuice uninstall snow-cli
+  tokenjuice uninstall stagewise
+  tokenjuice uninstall swe-agent (aliases: sweagent)
   tokenjuice uninstall tabby
   tokenjuice uninstall tabnine
   tokenjuice uninstall trae
   tokenjuice uninstall uipath
   tokenjuice uninstall vscode-copilot
   tokenjuice uninstall warp
-  tokenjuice uninstall copilot-cli
   tokenjuice uninstall windsurf
+  tokenjuice uninstall zcode
   tokenjuice uninstall zed
   tokenjuice uninstall zencoder
   tokenjuice ls
   tokenjuice cat <artifact-id>
   tokenjuice verify [--fixtures]
   tokenjuice discover [file] [--source-command <cmd>] [--tool-name <name>] [--exit-code <n>] [--source <name>] [--by-source]
-  tokenjuice doctor [file|hooks|adal|aether|aictl|ai-memory-protocol|aider|agent-layer|agentinit|agentlink|agentloom|agents-cli|agents-md|agentsge|agentsmesh|amazon-q|amp|ante|antigravity|anywhere-agents|augment|avante|baz|bito|blackbox|blocks|clawdbot|bob|builder|charlie|codex|claude-code|cline|codeant|codebuff|codegen|coder-agents|coderabbit|codebuddy|command-code|continue|copilot-agent|crush|cursor|deepagents|devin|dot-agents|docker-agent|droid|eca|elyra|firebase-studio|forgecode|gemini-cli|gitlab-duo|goose|greptile|grok-build|grok-bot|grok-cli|gptme|jean2|jetbrains-ai|junie|jules|leanctl|kimi|kiro|kilo|localcode|mcp-agent|mini-swe-agent|swe-agent|stagewise|mistral-vibe|mux|novakit|knowns|ona|openhands|open-interpreter|openwebui|pi|pi-go|opencode|opencode-v2|plandex|qodo|qoder|qoder-cli|qoderwork|qwen-code|qwenwork|replit|roo|rovo|ruler|tabby|tabnine|trae|uipath|vscode-copilot|warp|windsurf|zed|zencoder|copilot-cli] [--local] [--pre-tool-use] [--print-instructions] [--source-command <cmd>] [--tool-name <name>] [--exit-code <n>]
+  tokenjuice doctor [file|adal|aether|agent-init|agent-layer|agentinit|agentlink|agentloom|agents-cli|agents-md|agentsge|agentsmd|agentsmesh|ai-memory-protocol|aictl|aider|aimemoryprotocol|amazon-q|amp|ante|antigravity|anywhere-agents|atomcode|augment|avante|baz|bito|blackbox|blocks|bob|builder|cagent|charlie|claude-code|clawdbot|cline|codeant|codebuddy|codebuff|codegen|codely-cli|coder-agents|coderabbit|coderagents|codex|command-code|commandcode|continue|copilot-agent|copilot-cli|craft-agents|crush|cursor|deepagents|deveco|devin|docker-agent|dockeragent|dot-agents|droid|eca|elyra|empryo|firebase-studio|forge-code|forgecode|fx|gemini-cli|gitlab-duo|goose|gptme|greptile|grok-bot|grok-build|grok-cli|grokbot|hooks|jean2|jetbrains-ai|jules|junie|kilo|kimi|kiro|knowns|leanctl|local-code|localcode|mcp-agent|mcpagent|mimo-code|mini-swe-agent|mini-sweagent|miniq|mister-morph|mistral-vibe|mistralvibe|muse-code|mux|nanobot|novakit|omo|ona|open-interpreter|opencode|opencode-v2|openhands|openinterpreter|openwebui|paimon|pi|pi-go|pigo|plandex|qoder|qoder-cli|qoderwork|qodo|qwen-code|qwenwork|replit|replit-agent|roo|rovo|rovo-dev|ruler|shelley|snow-cli|soulforge|stagewise|swe-agent|sweagent|tabby|tabnine|trae|uipath|vscode-copilot|warp|windsurf|zcode|zed|zencoder] [--local] [--print-instructions] [--source-command <cmd>] [--tool-name <name>] [--exit-code <n>]
   tokenjuice doctor codex [--local] [--no-omit]
   tokenjuice stats [--timezone local|utc|<iana-timezone>] [--source <name>] [--by-source] [--limit <n>] [--cursor <cursor>]

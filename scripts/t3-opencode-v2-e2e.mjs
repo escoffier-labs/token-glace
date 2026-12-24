@@ -2,13 +2,13 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { setTimeout as delay } from "node:timers/promises";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createProcessRunner } from "./e2e-process.mjs";
+import { assertT3ToolProgress, waitForT3Server } from "./t3-server.mjs";
 
 const cli = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
 const host = process.argv[2] ? resolve(process.argv[2]) : "t3";
@@ -17,8 +17,11 @@ const root = await realpath(await mkdtemp(join(tmpdir(), "tj-t3-opencode-v2-")))
 const home = join(root, "home");
 const project = join(root, "project");
 const configDir = join(root, "custom-opencode-config");
+// Apple's /usr/bin/git launcher can emit a different xcrun cache warning
+// on every invocation when the fixture is restricted to its private root.
+const gitPath = process.platform === "darwin" ? "/Library/Developer/CommandLineTools/usr/bin:" : "";
 const env = {
-  PATH: `${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+  PATH: `${gitPath}${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
   HOME: home,
   PWD: project,
   XDG_CONFIG_HOME: join(home, ".config"),
@@ -70,7 +73,6 @@ const server = createServer(async (request, response) => {
     if (shellTool) {
       assert.ok(JSON.stringify(payload.messages).includes("native-t3-opencode-fixture-sentinel"), "T3 must forward the fresh thread message");
       modelRequests++;
-      assert.ok(modelRequests <= cases.length + 2, "host must make progress through the fixture tools");
       const calls = new Map();
       for (const message of payload.messages ?? []) {
         for (const call of message.tool_calls ?? []) {
@@ -85,6 +87,7 @@ const server = createServer(async (request, response) => {
           observed.set(calls.get(message.tool_call_id), textContent(message.content));
         }
       }
+      assertT3ToolProgress(cases, observed, modelRequests);
     }
     const next = shellTool ? cases.find(item => !observed.has(item.id)) : undefined;
     const delta = next
@@ -135,7 +138,10 @@ async function session(phase) {
   await mkdir(join(baseDir, "userdata"), { recursive: true });
   await writeFile(join(baseDir, "userdata", "settings.json"), JSON.stringify({ providerInstances: {
     "fixture-opencode": { driver: "opencode", enabled: true,
-      environment: [{ name: "OPENCODE_CONFIG_DIR", value: configDir, sensitive: false }],
+      environment: [
+        { name: "OPENCODE_CONFIG_DIR", value: configDir, sensitive: false },
+        { name: "PATH", value: env.PATH, sensitive: false },
+      ],
       config: { binaryPath: provider },
     },
   } }));
@@ -145,27 +151,15 @@ async function session(phase) {
   const port = portProbe.address().port;
   await new Promise(done => portProbe.close(done));
   daemon = spawn(host, ["serve", "--base-dir", baseDir, "--host", "127.0.0.1", "--port", String(port)],
-    { cwd: project, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-  let logs = "", spawnError;
-  daemon.stdout.setEncoding("utf8").on("data", chunk => logs += chunk);
-  daemon.stderr.setEncoding("utf8").on("data", chunk => logs += chunk);
-  daemon.on("error", error => { spawnError = error; });
+    { cwd: project, env, detached: true, stdio: "ignore" });
   daemonClosed = new Promise(done => daemon.on("close", done));
   try {
-    let ready = false;
-    for (let i = 0; i < 300; i++) {
-      if (spawnError) throw spawnError;
-      assert.equal(daemon.exitCode, null, "private T3 server must remain running");
-      if (logs.includes(`http://127.0.0.1:${port}`)) { ready = true; break; }
-      await delay(100);
-    }
-    assert.ok(ready, "private T3 server must become ready");
+    await waitForT3Server(daemon, baseDir, port);
     await run(host, ["project", "add", "--base-dir", baseDir, project]);
     const result = await run(host, ["thread", "start", "--base-dir", baseDir,
       "--provider", "fixture-opencode", "--model", "fixture/fixture", "--wait", "--json",
       project, "native-t3-opencode-fixture-sentinel: run only the disposable fixture shell tools."]);
     assert.ifError(serverError);
-    assert.equal(modelRequests, cases.length + 1, "every tool result must reach a follow-up model request");
     assert.equal(observed.size, cases.length);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.status, "completed");
@@ -207,8 +201,8 @@ try {
   const originalConfig = await readFile(join(configDir, "opencode.json"), "utf8");
   const version = (await run(host, ["--version"])).stdout.trim();
   const providerVersion = (await run(provider, ["--version"])).stdout.trim();
-  assert.equal(version, "t3 v0.1.6");
-  assert.equal(providerVersion, "opencode v2.0.18");
+  assert.equal(version, "t3 v0.1.17");
+  assert.equal(providerVersion, "opencode v2.6.6");
   const baseline = await session("baseline");
   await configure(process.execPath, [cli, "install", "opencode-v2"]);
   const doctor = JSON.parse((await configure(process.execPath, [cli, "doctor", "opencode-v2", "--format", "json"])).stdout);
@@ -226,7 +220,7 @@ try {
     new Set(Array.from({ length: 80 }, (_, i) => `fixtures/example-${i}.txt`)));
   assert.ok(installed.get("failure").includes(Array.from({ length: 80 }, (_, i) => `failure-${i}`).join("\n")));
   assert.ok(installed.get("failure").includes("failure-stderr"));
-  assert.ok(installed.get("failure").includes("Exited with code 7"), "native failure status must reach the model");
+  assert.ok(installed.get("failure").includes("Exit code: 7"), "native failure status must reach the model");
   await configure(process.execPath, [cli, "uninstall", "opencode-v2"]);
   const removedDoctor = JSON.parse((await configure(process.execPath, [cli, "doctor", "opencode-v2", "--format", "json"])).stdout);
   assert.equal(removedDoctor.status, "disabled");

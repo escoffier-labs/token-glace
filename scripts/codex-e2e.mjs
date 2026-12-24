@@ -35,12 +35,15 @@ const env = {
 const run = createProcessRunner({ cwd: project, env });
 
 const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+const instruction = "Preserve this project instruction across install and uninstall.";
+const failure = "find fixtures -type f; printf 'failure-stderr\\n' >&2; exit 7";
 const cases = [
   { id: "listing", command: "find fixtures -type f" },
   { id: "exact", command: "cat exact.txt" },
   { id: "wrapped", command: `${quote(process.execPath)} ${quote(cli)} wrap -- find fixtures -type f` },
   { id: "raw", command: `${quote(process.execPath)} ${quote(cli)} wrap --raw -- find fixtures -type f` },
-  { id: "failure", command: "find fixtures -type f; printf 'failure-stderr\\n' >&2; exit 7" },
+  { id: "failure", command: failure },
+  { id: "kept", command: `${quote(process.execPath)} ${quote(cli)} wrap --keep-failures -- /bin/bash -c ${quote(failure)}` },
 ];
 const observed = new Map();
 let modelRequests = 0;
@@ -54,6 +57,15 @@ const server = createServer(async (request, response) => {
     for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body);
     modelRequests++;
+    if (modelRequests === 1) {
+      const instructions = payload.input.filter((item) => item.role === "user")
+        .flatMap((item) => item.content.map((part) => part.text)).join("\n");
+      assert.ok(instructions.includes(instruction), "native request lost project instructions");
+      for (const flags of ["", "--keep-failures ", "--raw "]) {
+        const guidance = `tokenjuice wrap ${flags}-- <command>`;
+        assert.equal(instructions.split(guidance).length - 1, checkingInstalled ? 1 : 0, guidance);
+      }
+    }
     assert.ok(modelRequests <= cases.length + 1, "host must make progress through fixture tools");
     const tools = (payload.tools ?? []).flatMap((tool) => tool.type === "namespace"
       ? tool.tools.map((member) => ({ ...member, namespace: tool.name })) : [tool]);
@@ -103,6 +115,15 @@ const server = createServer(async (request, response) => {
   }
 });
 
+function commandOutput(id, output) {
+  if (id !== "failure" && id !== "kept") return output;
+  // Codex can drain stderr before stdout. Compare each stream without sorting the listing.
+  const parts = output.split("failure-stderr\n");
+  assert.equal(parts.length, 2, `${id}: exactly one stderr marker must survive`);
+  assert.ok(!parts[0] || parts[0].endsWith("\n"), `${id}: stderr must be a complete line`);
+  return parts.join("");
+}
+
 async function session(installed = false) {
   observed.clear();
   modelRequests = 0;
@@ -125,15 +146,15 @@ async function session(installed = false) {
     events: result.stdout.slice(0, 4000), stderr: result.stderr.slice(0, 2000),
     results: [...observed].map(([id, output]) => [id, output.slice(0, 800)]),
   })}`);
-  assert.deepEqual(commands.map((item) => item.exit_code), [0, 0, 0, 0, 7]);
-  assert.deepEqual(commands.map((item) => item.status), ["completed", "completed", "completed", "completed", "failed"]);
+  assert.deepEqual(commands.map((item) => item.exit_code), [0, 0, 0, 0, 7, 7]);
+  assert.deepEqual(commands.map((item) => item.status), ["completed", "completed", "completed", "completed", "failed", "failed"]);
   assert.equal(completed.find((item) => item.type === "agent_message")?.text, "fixture complete");
   assert.ok(events.some((event) => event.type === "turn.completed"));
   assert.equal(contexts.length, 0, "hook must not append duplicate observations");
   return new Map([...observed].map(([id, text]) => {
     const match = /\nProcess exited with code (-?\d+)\n(?:Original token count: \d+\n)?Output:\n([\s\S]*)$/u.exec(text);
     assert.ok(match, `${id}: native status and output envelope must survive`);
-    return [id, { exitCode: Number(match[1]), output: match[2] }];
+    return [id, { exitCode: Number(match[1]), output: commandOutput(id, match[2]) }];
   }));
 }
 
@@ -180,8 +201,10 @@ enabled = false
     input_modalities: ["text"],
   }] }));
   const version = (await run(host, ["--version"])).stdout.trim();
-  assert.equal(version, "codex-cli 0.166.0");
+  assert.equal(version, "codex-cli 0.179.0");
+  await writeFile(join(project, "AGENTS.md"), instruction + "\n");
   const baseline = await session();
+  await run(process.execPath, [cli, "install", "agents-md"]);
   await run(process.execPath, [cli, "install", "codex", "--local"]);
   const hooks = JSON.parse(await readFile(join(configDir, "hooks.json"), "utf8"));
   const hookQuote = (value) => /^[A-Za-z0-9_./:-]+$/u.test(value) ? value : quote(value);
@@ -207,8 +230,11 @@ enabled = false
   assert.ok(installed.get("wrapped").output.includes("80 matches"), "explicit wrap must compact before native delivery");
   assert.ok(installed.get("wrapped").output.length < installed.get("listing").output.length);
   assert.equal(installed.get("failure").exitCode, 7);
-  assert.ok(installed.get("failure").output.includes("failure-stderr"));
-  assert.equal(installed.get("failure").output.split("\n").filter((line) => expectedEntries.has(line)).length, 80);
+  assert.equal(installed.get("failure").output, installed.get("listing").output, "failure stdout must match the entire listing");
+  assert.deepEqual(installed.get("kept"), installed.get("failure"), "wrapped failure must reach the model intact");
+  await run(process.execPath, [cli, "uninstall", "codex"]);
+  await run(process.execPath, [cli, "uninstall", "agents-md"]);
+  assert.deepEqual(await session(), baseline, "removal must preserve native results");
   process.stdout.write(`${JSON.stringify({ ok: true, host: "codex", version })}\n`);
 } finally {
   server.closeAllConnections();

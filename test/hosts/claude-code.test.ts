@@ -401,6 +401,22 @@ describe("installClaudeCodeHook", () => {
     expect(parsed.hooks.PostToolUse?.[0]?.hooks[0]?.command).toBe(expectedCommand);
   });
 
+  it("preserves the original settings and earlier backups across reinstall and removal", async () => {
+    const path = join(await createTempDir(), "settings.json");
+    const original = '{"theme":"dark","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo keep"}]}]}}\n';
+    await writeFile(path, original);
+    await writeFile(`${path}.bak`, "older backup\n");
+    expect((await installClaudeCodeHook(path)).backupPath).toBe(`${path}.bak.1`);
+    const installed = await readFile(path, "utf8");
+    expect((await installClaudeCodeHook(path)).backupPath).toBeUndefined();
+    expect(await readFile(path, "utf8")).toBe(installed);
+    expect((await uninstallClaudeCodeHook(path)).backupPath).toBe(`${path}.bak.2`);
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(JSON.parse(original));
+    expect(await readFile(`${path}.bak`, "utf8")).toBe("older backup\n");
+    expect(await readFile(`${path}.bak.1`, "utf8")).toBe(original);
+    expect(await readFile(`${path}.bak.2`, "utf8")).toBe(installed);
+  });
+
   it("is idempotent and replaces old tokenjuice entries", async () => {
     const home = await createTempDir();
     const settingsPath = join(home, "settings.json");
@@ -652,6 +668,23 @@ describe("doctorClaudeCodeHook", () => {
     expect(report.expectedCommand).toBe(`${localNodePath} ${resolve(localCliPath)} claude-code-post-tool-use`);
     expect(report.detectedCommand).toBe(report.expectedCommand);
     expect(report.fixCommand).toBe("tokenjuice install claude-code --local");
+  });
+
+  it("reports a missing wrap launcher even when the pre-tool hook itself can run", async () => {
+    const home = await createTempDir();
+    const settingsPath = join(home, "settings.json");
+    const launcher = join(home, "tokenjuice");
+    const missing = join(home, "old prefix", "tokenjuice");
+    process.env.PATH = home;
+    await writeFile(launcher, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const command = `"${launcher}" claude-code-pre-tool-use --wrap-launcher "${missing}"`;
+    const hook = { type: "command", command, timeout: 10 };
+    await writeFile(settingsPath, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook] }] } }));
+
+    const report = await doctorClaudeCodeHook(settingsPath);
+    expect(report.status).toBe("broken");
+    expect(report.checkedPaths).toEqual([launcher, missing]);
+    expect(report.missingPaths).toEqual([missing]);
   });
 
   it("flags stale Homebrew Cellar hook commands as broken", async () => {

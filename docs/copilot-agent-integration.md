@@ -34,17 +34,22 @@ hook runs. For repositories using Copilot cloud agent, install tokenjuice as
 part of the agent environment setup or use a project-local binary that the
 hook command can resolve.
 
+The default repository hook runs `tokenjuice` by name. Check its version in
+the agent environment. A local doctor can compare versions for an explicit
+launcher path, such as one installed with `--local`. It cannot establish which
+package a fresh cloud environment will pick from `PATH`.
+
 ## Verification scope
 
 `scripts/copilot-cli-e2e.mjs <pinned-copilot-binary> copilot-agent` installs the
 real repository hook in a disposable Git repository and runs native Copilot CLI
-1.0.105 against a loopback provider. The disposable repository uses one-session
-`--trust-folder`; an untrusted control confirms the hook is skipped. Baseline
-and installed sessions inspect actual hook receipts, CLI completion events and
+1.0.129 against a loopback provider. Only the disposable repository receives
+one-session trust through `--trust-folder`. An untrusted control confirms the
+hook is skipped. The fixture inspects actual hook receipts, CLI completion events and
 follow-up model requests. They check
-an 80-file summary, native whitespace-normalized reads, explicit wrapping/raw
+an 80-file summary, leading spaces on exact reads, explicit wrapping/raw
 bypass, and complete exit-7 stdout/stderr with its original completion footer.
-Linux CI reuses the pinned CLI binary; macOS arm64 is checked locally.
+After uninstall, a trusted session must match the complete baseline.
 
 This validates the repository hook through the local CLI. It does not qualify a
 Copilot cloud job. Cloud acceptance still requires this configuration on the

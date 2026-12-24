@@ -9,6 +9,7 @@ import {
   installAgentLayerInstructions,
   uninstallAgentLayerInstructions,
 } from "../../src/index.js";
+import { seedAgentLayerProject } from "./project-fixtures.js";
 
 const tempDirs: string[] = [];
 const originalProjectDir = process.env.AGENT_LAYER_PROJECT_DIR;
@@ -26,12 +27,6 @@ async function createTempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "tokenjuice-agent-layer-test-"));
   tempDirs.push(dir);
   return dir;
-}
-
-async function seedAgentLayerProject(projectDir: string): Promise<void> {
-  await mkdir(join(projectDir, ".agent-layer"), { recursive: true });
-  await writeFile(join(projectDir, ".agent-layer", "config.toml"), "# Agent Layer test config\n", "utf8");
-  await writeFile(join(projectDir, ".agent-layer", "al.version"), "0.9.1\n", "utf8");
 }
 
 describe("Agent Layer instructions", () => {
@@ -64,6 +59,15 @@ describe("Agent Layer instructions", () => {
     expect(result.syncCommand).toBe("al sync");
     await expect(readFile(`${instructionsPath}.bak`, "utf8")).resolves.toBe("custom local instructions\n");
     await expect(readFile(instructionsPath, "utf8")).resolves.toContain("al sync");
+
+    const managed = await readFile(instructionsPath, "utf8");
+    expect((await installAgentLayerInstructions(instructionsPath)).backupPath).toBeUndefined();
+    await writeFile(instructionsPath, managed + "My edits\n", "utf8");
+    expect((await uninstallAgentLayerInstructions(instructionsPath)).removed).toBe(false);
+    expect(await readFile(instructionsPath, "utf8")).toBe(managed + "My edits\n");
+    await writeFile(instructionsPath, managed, "utf8");
+    expect((await uninstallAgentLayerInstructions(instructionsPath)).removed).toBe(true);
+    expect(await readFile(instructionsPath, "utf8")).toBe("custom local instructions\n");
   });
 
   it("does not overwrite an existing source instructions backup", async () => {
@@ -158,7 +162,7 @@ describe("Agent Layer instructions", () => {
     expect(doctor.issues).toContain("configured Agent Layer instructions still suggest the full escape hatch");
   });
 
-  it("removes only the managed source instruction file", async () => {
+  it("leaves an unrelated source instruction file in place", async () => {
     const home = await createTempDir();
     const instructionsPath = join(home, ".agent-layer", "instructions", "tokenjuice.md");
     const otherInstructionsPath = join(home, ".agent-layer", "instructions", "01-project.md");
@@ -168,9 +172,9 @@ describe("Agent Layer instructions", () => {
 
     const removed = await uninstallAgentLayerInstructions(instructionsPath);
 
-    expect(removed.removed).toBe(true);
+    expect(removed.removed).toBe(false);
     expect(removed.syncCommand).toBe("al sync");
-    await expect(access(instructionsPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(instructionsPath, "utf8")).resolves.toBe("custom local instructions\n");
     await expect(readFile(otherInstructionsPath, "utf8")).resolves.toBe("keep this\n");
   });
 

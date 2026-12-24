@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -341,6 +341,87 @@ require("node:fs").writeFileSync(${JSON.stringify(commandMarker)}, "called");
       expect(existsSync(rendererMarker)).toBe(false);
     },
   );
+
+  it.each(["install", "uninstall"])("preserves the registered Codex fragment and hooks on %s without codex-hooks", async (action) => {
+    process.env.PATH = "";
+    const home = await createTempDir();
+    const hooksPath = join(home, "hooks.json");
+    const fragments = join(home, "hooks.d");
+    const fragment = join(fragments, "tokenjuice.post-tool-use.json");
+    await installCodexHook(hooksPath);
+    const original = await readFile(hooksPath, "utf8");
+    await mkdir(fragments);
+    await writeFile(fragment, original);
+
+    const result = action === "install" ? installCodexHook(hooksPath, { local: true }) : uninstallCodexHook(hooksPath);
+    await expect(result).rejects.toThrow("restore codex-hooks on PATH");
+    expect(await readFile(hooksPath, "utf8")).toBe(original);
+    expect(await readFile(fragment, "utf8")).toBe(original);
+    expect((await readdir(home)).sort()).toEqual(["hooks.d", "hooks.json"]);
+  });
+
+  it("allows standalone hook changes alongside an unrelated fragment", async () => {
+    process.env.PATH = "";
+    const home = await createTempDir();
+    const hooksPath = join(home, "hooks.json");
+    const fragment = join(home, "hooks.d", "another-integration.json");
+    await mkdir(dirname(fragment));
+    await writeFile(fragment, '{"hooks":{}}');
+
+    expect((await installCodexHook(hooksPath)).writer).toBe("standalone");
+    expect((await uninstallCodexHook(hooksPath)).removed).toBe(1);
+    expect(await readFile(fragment, "utf8")).toBe('{"hooks":{}}');
+  });
+
+  it("keeps previous standalone backups through reinstall and uninstall", async () => {
+    process.env.PATH = "";
+    const home = await createTempDir();
+    const path = join(home, "hooks.json");
+    const original = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo keep"}]}]}}\n';
+    await writeFile(path, original);
+    await writeFile(`${path}.bak`, "older backup\n");
+    expect((await installCodexHook(path)).backupPath).toBe(`${path}.bak.1`);
+    const installed = await readFile(path, "utf8");
+    expect((await installCodexHook(path)).backupPath).toBeUndefined();
+    expect(await readFile(path, "utf8")).toBe(installed);
+    expect((await uninstallCodexHook(path)).backupPath).toBe(`${path}.bak.2`);
+    const removed = await readFile(path, "utf8");
+    expect(JSON.parse(removed)).toEqual(JSON.parse(original));
+    expect(await uninstallCodexHook(path)).toMatchObject({ removed: 0, writer: "standalone" });
+    expect(await readFile(path, "utf8")).toBe(removed);
+    expect(await readFile(`${path}.bak`, "utf8")).toBe("older backup\n");
+    expect(await readFile(`${path}.bak.1`, "utf8")).toBe(original);
+    expect(await readFile(`${path}.bak.2`, "utf8")).toBe(installed);
+    expect(existsSync(`${path}.bak.3`)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps standalone backup files private on install and removal", async () => {
+    process.env.PATH = "";
+    const path = join(await createTempDir(), "hooks.json");
+    await writeFile(path, "{}\n");
+    await installCodexHook(path);
+    await uninstallCodexHook(path);
+    expect((await stat(`${path}.bak`)).mode & 0o777).toBe(0o600);
+    expect((await stat(`${path}.bak.1`)).mode & 0o777).toBe(0o600);
+  });
+
+  it("leaves absent standalone hooks alone on removal", async () => {
+    process.env.PATH = "";
+    const home = await createTempDir();
+    const path = join(home, "hooks.json");
+    await uninstallCodexHook(path);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("preserves unrelated standalone hooks on removal", async () => {
+    process.env.PATH = "";
+    const path = join(await createTempDir(), "hooks.json");
+    const original = '{"hooks":{}, "other":"keep"}\n';
+    await writeFile(path, original, { flag: "wx" });
+    expect((await uninstallCodexHook(path)).backupPath).toBeUndefined();
+    expect(await readFile(path, "utf8")).toBe(original);
+    expect(existsSync(`${path}.bak`)).toBe(false);
+  });
 
   it("installs a single tokenjuice PostToolUse hook and preserves unrelated hooks", async () => {
     const home = await createTempDir();
@@ -792,6 +873,66 @@ describe("doctorCodexHook", () => {
     expect(missingLauncherReport.status).toBe("broken");
     expect(missingLauncherReport.checkedPaths).toContain(launcherPath);
     expect(missingLauncherReport.missingPaths).toContain(launcherPath);
+  });
+
+  it("reports a launcher mismatch when only the Node runtime lives in the Homebrew Cellar", async () => {
+    const home = await createTempDir();
+    const hooksPath = join(home, "hooks.json");
+    const nodePath = join(home, "Cellar", "node", "26.0.0", "bin", "node");
+    const installed = join(home, "installed", "tokenjuice");
+    const current = join(home, "current", "tokenjuice");
+    const script = join(home, "main.js");
+    await mkdir(dirname(nodePath), { recursive: true });
+    await writeFile(nodePath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await writeFile(script, "", { mode: 0o755 });
+    for (const launcher of [installed, current]) {
+      await mkdir(dirname(launcher));
+      await symlink(script, launcher);
+    }
+    process.env.CODEX_HOME = home;
+    process.env.PATH = dirname(installed);
+    await installCodexHook(hooksPath, { nodePath });
+    process.env.PATH = dirname(current);
+    const report = await doctorCodexHook(hooksPath, { nodePath });
+
+    expect(report.status).toBe("warn");
+    expect(report.runtimeMismatches).toEqual([]);
+    expect(report.issues).toEqual(["configured Codex hook command does not match the current recommended command"]);
+  });
+
+  it("warns when the expected launcher points to another installed Tokenjuice version", async () => {
+    const home = await createTempDir();
+    const hooksPath = join(home, "hooks.json");
+    const launcherPath = join(home, "bin", "tokenjuice");
+    const root = join(home, "lib", "node_modules", "tokenjuice");
+    const cli = join(root, "dist", "cli", "main.js");
+    const manifest = join(root, "package.json");
+    await mkdir(dirname(launcherPath), { recursive: true });
+    await mkdir(dirname(cli), { recursive: true });
+    await writeFile(cli, "throw new Error('do not execute');\n", { mode: 0o755 });
+    await symlink(cli, launcherPath);
+    await writeFile(manifest, JSON.stringify({ name: "tokenjuice", version: "0.0.1" }));
+    process.env.CODEX_HOME = home;
+    process.env.PATH = dirname(launcherPath);
+    await installCodexHook(hooksPath);
+
+    const report = await doctorCodexHook(hooksPath);
+    expect(report.detectedCommand).toBe(report.expectedCommand);
+    expect(report.status).toBe("warn");
+    expect(report.packageVersionMismatches).toEqual([{
+      location: "PostToolUse[0].hooks[0]",
+      launcherPath,
+      resolvedPath: await realpath(cli),
+      resolvedVersion: "0.0.1",
+      expectedVersion: PACKAGE_VERSION,
+    }]);
+    expect(report.issues).toEqual([
+      `configured Codex hook launcher resolves to tokenjuice 0.0.1, but this tokenjuice is ${PACKAGE_VERSION}`,
+    ]);
+    expect(report.fixCommand).not.toContain("brew");
+
+    await writeFile(manifest, JSON.stringify({ name: "tokenjuice", version: PACKAGE_VERSION }));
+    expect((await doctorCodexHook(hooksPath)).status).toBe("ok");
   });
 
   it("warns when the stable launcher resolves to an older Homebrew tokenjuice version", async () => {
@@ -2194,7 +2335,10 @@ describe("runCodexPostToolUseHook", () => {
     expect(stderr).toBe("");
   });
 
-  it("honors tokenjuice raw bypass commands without re-compacting them", async () => {
+  it.each([
+    "tokenjuice wrap --raw -- bash -lc 'git show HEAD --stat'",
+    "node '/workspace/local build/dist/cli/main.js' wrap --full -- git show HEAD --stat",
+  ])("honors raw output without re-compacting it for %s", async (command) => {
     const home = await createTempDir();
     process.env.CODEX_HOME = home;
 
@@ -2202,7 +2346,7 @@ describe("runCodexPostToolUseHook", () => {
       hook_event_name: "PostToolUse",
       tool_name: "Bash",
       tool_input: {
-        command: "tokenjuice wrap --raw -- bash -lc 'git show HEAD --stat'",
+        command,
       },
       tool_response: [
         "commit abcdef",
@@ -2436,7 +2580,7 @@ describe("runCodexPostToolUseHook", () => {
 
     const last = JSON.parse(await readFile(join(home, "tokenjuice-hook.last.json"), "utf8")) as {
       timestamp?: string;
-      command?: string;
+      commandFamily?: string;
       tokenjuiceVersion?: string;
       hookCommandPath?: string;
     };
@@ -2456,7 +2600,9 @@ describe("runCodexPostToolUseHook", () => {
     const gitEntry = history.find((entry) => entry.commandFamily === "git");
 
     expect(last.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect(last.command).toBe("git status --short");
+    expect(last.commandFamily).toBe("git");
+    expect(last).not.toHaveProperty("command");
+    expect(last).toEqual(gitEntry);
     expect(last.tokenjuiceVersion).toBe(PACKAGE_VERSION);
     expect(typeof last.hookCommandPath).toBe("string");
     expect(last.hookCommandPath).not.toBe("");
@@ -2512,7 +2658,7 @@ describe("runCodexPostToolUseHook", () => {
     expect(history[0]?.skipped).toBe("file-content-inspection-command");
   });
 
-  it("redacts environment values and wrapper paths from hook history families", async () => {
+  it("omits environment values and wrapper paths from both hook logs", async () => {
     const home = await createTempDir();
     process.env.CODEX_HOME = home;
     const secret = "TOP_SECRET_VALUE";
@@ -2535,6 +2681,8 @@ describe("runCodexPostToolUseHook", () => {
     ).join("\n");
     expect(history).toHaveLength(1);
     expect(history[0]?.commandFamily).toBe("sed");
+    const lastText = await readFile(join(home, "tokenjuice-hook.last.json"), "utf8");
+    expect(JSON.parse(lastText)).toEqual(history[0]);
     expect(historyText).not.toContain(secret);
     expect(historyText).not.toContain(privatePath);
     expect(historyText).not.toContain("API_TOKEN");

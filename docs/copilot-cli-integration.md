@@ -38,7 +38,7 @@ The runtime emits `{}` (no rewrite) for any of:
   `--full` (explicit bypass)
 - malformed JSON stdin
 
-Copilot CLI 1.0.105 marks completed Bash invocations as `resultType: "success"`
+Copilot CLI 1.0.129 marks completed Bash invocations as `resultType: "success"`
 even when their shell command exits 7. Tokenjuice therefore also requires the
 host's final completion footer to prove exit 0. It removes that footer before
 counting and reducing command output, then appends it unchanged. The earlier
@@ -54,25 +54,28 @@ pnpm build
 node scripts/copilot-cli-e2e.mjs /path/to/copilot
 ```
 
-The fixture runs native **1.0.105** in baseline and installed-hook sessions, with
-a disposable home/project and a loopback Chat Completions endpoint. Custom
+The fixture runs native **1.0.129** before install, with the hook and after uninstall,
+using a disposable home/project and a loopback Chat Completions endpoint. Custom
 provider configuration plus `COPILOT_OFFLINE=true` avoids real credentials and
-GitHub model routing. Built-in MCP servers and custom instructions are disabled;
-the fixture grants tool execution and access to the Node and test CLI directories.
+GitHub model routing. The fixture disables built-in MCP servers and custom
+instructions. It runs the built CLI through a temporary launcher on `PATH`.
+Adding the Node or CLI directory to a trusted workspace can load hooks
+from another repository.
 
 It captures the next model request for all 80 listing entries, an exact read,
 explicit wrapping, raw bypass and a large failed command. Installed hooks must
 run and shorten the listing to **80 matches**, excluding the native status
 footer from the count. Read, wrapped, raw and failed results must match baseline.
+After uninstall, the listing must return to its original size and content.
 All 80 failure lines, stderr, the exit-7 footer and numeric CLI exit metadata
 must survive. A disposable hook receipt records the actual input and forwarded
 hook output; direct calls with invented payloads do not establish acceptance.
 
-This host trims leading and trailing whitespace before appending its completion
-footer, so exact reads are qualified against native baseline rather than original
-file bytes. Other versions, remote provider availability, interactive permissions
-and sandbox execution remain unqualified. CI pins the Linux host separately from
-the macOS development run.
+Copilot CLI 1.0.129 keeps leading spaces and trims trailing whitespace before
+appending the completion footer. The fixture checks that behavior on the
+unhooked read, then requires the installed hook to preserve the entire native
+result. CI exercises the Linux binary. Other versions, remote providers,
+interactive permissions and sandbox execution need separate verification.
 
 ## Shared hooks dir hazard (read this if you also use VS Code Copilot Chat)
 
@@ -108,6 +111,9 @@ Status values: `ok` (installed, correct, binary resolves) ·
 `broken` (installed but referenced binary is missing) ·
 `disabled` (no file, file sets `disableAllHooks: true`, or no
 tokenjuice entry present).
+
+After an upgrade, doctor warns if the configured launcher resolves to a
+different Tokenjuice package version. A custom wrapper can hide the version.
 
 The `--print-instructions` mode emits a markdown snippet you should
 paste into `.github/copilot-instructions.md` or `AGENTS.md`. It

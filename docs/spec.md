@@ -73,11 +73,20 @@ host adapters choose an inspection policy before calling the shared compactor. t
 
 - exact file-content reads stay raw (`cat`, `sed`, `head`, `tail`, `nl`, `bat`, `jq`, `yq`)
 - size and prose shape do not change this. a file read over 4,000 characters stays raw
-- a command whose text contains `package-lock.json` is the exception. it may be replaced by the package-lock summary
+- `jq . package-lock.json` is the legacy human lockfile summary; `cat package-lock.json`, jq projections, and explicitly formatted jq reads stay raw
 - standalone repository inventory commands can compact when they are inventory-only (`find`, `ls`, `rg --files`, `git ls-files`, `fd`)
 - inventory pipelines compact only when downstream commands are structural stdin transforms (`sort`, `head`, `tail`, `uniq`)
 - source inventory commands that execute other commands, such as `find ... -exec ...` or `fd --exec ...`, stay raw
+- `wrap` and the shared reducer keep `find` and `fd` actions intact through `env` and shell wrappers. This includes `find -ls`, custom `fd` and `fdfind` formats (`--format`) and detailed listings (`-l`, `--list-details`).
 - mixed command sequences and unsafe inventory pipelines stay raw
+
+Explicit machine formats (`git status --porcelain[=<version>]`, its abbreviations starting at `--porc`, `git status -z`, and `git ls-files -z`) stay verbatim in the shared reducer and shell-result compactor, independently of the host's inventory policy. Observed NUL-delimited Git results also stay verbatim even if an alias hides the underlying subcommand. Human Git status and ordinary inventories can still compact.
+
+When `find`, `fd`, `fdfind`, `rg --files` or `ls` emits NUL-separated paths, `wrap` and the shared reducer preserve the captured output. A filename can contain newlines, so the reducer cannot safely count or shorten these lists by line.
+
+Failed `make` and `docker build` reductions prioritize intact diagnostic lines from before any rule filtering and identify the observed nonzero exit. They keep the captured output if a cause cannot be identified, its diagnostics do not fit, or the exit is unknown.
+
+OpenClaw's shell-result adapter admits a replacement and records its savings using the delivered text including its notice (or the unchanged text if kept). This does not change library `inlineText` measurements or artifact-retention defaults.
 
 ## operating modes
 
@@ -110,6 +119,8 @@ this is the machine-facing protocol surface. it accepts either:
 - a direct `ToolExecutionInput` JSON object
 - an envelope with `{ input, options }`
 
+For NUL-delimited Git output, use `wrap` or the library directly; `reduce-json` rejects NUL in text fields.
+
 ### wrap
 
 explicitly run a command through tokenjuice:
@@ -121,11 +132,18 @@ tokenjuice wrap --store -- pnpm test
 
 this is command wrapping, not command rewriting.
 
+If the child is terminated by a signal rather than returning an exit code, `wrap` keeps the captured text, reports the observed `signal` in its JSON result, and still returns the wrapper status of 1. No exit code is attributed to the child in artifact metadata in this case.
+
 Text-mode wrapping measures the complete emitted text, including the compaction
 notice, recovery command, and line ending. If that notice would erase the saving,
 the wrapper returns the captured output. `--tee` statistics include the streamed
 output as well as the final summary; expansion remains visible as negative
 savings. JSON and default library results continue to measure `inlineText`.
+
+Reading a file with `git show REV:path` or reading the GitHub repository
+contents or Git blob API with `gh` or `ghx` keeps the complete text, even
+when it looks like a JSON summary or a patch. Ordinary `git show` commit
+output can still be shortened.
 
 ### artifact
 
@@ -197,6 +215,14 @@ tokenjuice uninstall claude-code
 The fork installs a non-mutating `PostToolUse` Bash hook for Claude Code. Use `--pre-tool-use` to opt into command wrapping and pass the same flag to doctor. See the [Claude Code integration guide](claude-code-integration.md) for the size gate and migration semantics.
 
 Install and uninstall preserve unrelated configuration within each adapter's documented ownership boundary.
+
+Pi records the backup filename suffix and checksum in the generated extension.
+When no extension existed before install, uninstall leaves old backups alone.
+If the recorded backup is missing or changed, reinstall and uninstall stop
+before replacing the extension. Restore the original backup bytes before
+retrying. Older generated extensions without this marker retain their previous
+lookup behavior.
+
 `doctor hooks` checks installed wiring, including stale Homebrew paths. A successful check does not establish native host execution.
 CodeBuddy doctor verifies persisted config, not active-session activation.
 Follow the [CodeBuddy activation steps](codebuddy-integration.md) after an external configuration change.
@@ -248,6 +274,29 @@ raw retention is opt-in. statistics use daily, sharded JSONL segments under
 segment. readers are paged and bounded by file count and segment size. metadata
 references identify `metadataFormat: "jsonl-segment"` and `metadataRecordId`;
 the shared `metadataPath` is a segment container, not a standalone JSON object.
+
+statistics keep the command family and matched reducer. both the original
+command and the command selected during classification are omitted from new
+segments and from stats reads of existing segments. existing files are unchanged.
+opt-in raw artifact sidecars can include the full command and its arguments.
+
+when stats are enabled, Codex writes the same diagnostic record to
+`tokenjuice-hook.last.json` and the daily `tokenjuice-hook.history-v1/`
+segments. both use `commandFamily` when available and omit the shell command.
+the hook launcher path and available session identifiers remain for diagnostics.
+
+`pnpm analyze:codex-logs` measures the net character change for rewrites the
+hook emitted. a skipped candidate contributes zero savings. larger replacements
+reduce the net savings. missing or truncated measurements count as `unmeasured`
+and are excluded from size totals. older hooks measured text before formatting,
+so their character counts cannot establish model input tokens or cost savings.
+
+run `pnpm analyze:codex-logs --hooks-only --format json` to skip sessions.
+the analyzer reads one bounded page of up to 10,000 hook events, newest
+segment names first. it falls back to the legacy history file (up to 2 MiB)
+only if the segment read was empty and complete. check `source` and `partial`
+before comparing counts. a missing log does not establish zero usage.
+on Node versions without built-in TypeScript support, run `pnpm build` first.
 
 legacy artifact sidecars remain readable through raw-artifact APIs. stats do not
 scan, migrate, rewrite, or delete them.

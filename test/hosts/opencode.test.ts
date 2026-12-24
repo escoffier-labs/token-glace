@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -111,6 +111,28 @@ describe("installOpenCodeExtension", () => {
 
     expect(result.backupPath).toBe(`${extensionPath}.bak`);
     expect(await readFile(`${extensionPath}.bak`, "utf8")).toBe("// old plugin\n");
+  });
+
+  it("preserves earlier backups and leaves an identical plugin in place on reinstall", async () => {
+    const home = await createTempDir();
+    const extensionPath = join(home, "tokenjuice.js");
+    const original = "// custom plugin\r\n";
+    await writeFile(extensionPath, original);
+    await writeFile(`${extensionPath}.bak`, "first");
+    await writeFile(`${extensionPath}.bak.1`, "second");
+
+    const first = await installOpenCodeExtension(extensionPath, { local: true });
+    expect(first.backupPath).toBe(`${extensionPath}.bak.2`);
+    const installed = await stat(extensionPath);
+    const files = (await readdir(home)).sort();
+    const second = await installOpenCodeExtension(extensionPath, { local: true });
+    expect(second.backupPath).toBeUndefined();
+    expect((await stat(extensionPath)).ino).toBe(installed.ino);
+    expect((await readdir(home)).sort()).toEqual(files);
+    await uninstallOpenCodeExtension(extensionPath);
+    expect(await readFile(`${extensionPath}.bak`, "utf8")).toBe("first");
+    expect(await readFile(`${extensionPath}.bak.1`, "utf8")).toBe("second");
+    expect(await readFile(`${extensionPath}.bak.2`, "utf8")).toBe(original);
   });
 
   it("reports an installed opencode plugin as healthy", async () => {
@@ -420,16 +442,9 @@ describe("opencode runtime hook", () => {
     const hook = await loadInstalledHook(extensionPath);
 
     const hugePath = join(home, "huge-output.txt");
-    // 8 MiB + 1 byte - one byte over MAX_TRUSTED_FULL_OUTPUT_BYTES in runtime.
-    const oversizedSize = 8 * 1024 * 1024 + 1;
-    const chunk = "x".repeat(64 * 1024);
-    const chunksNeeded = Math.ceil(oversizedSize / chunk.length);
-    const pieces: string[] = [];
-    for (let i = 0; i < chunksNeeded; i += 1) {
-      pieces.push(chunk);
-    }
-    const bigBlob = pieces.join("").slice(0, oversizedSize);
-    await writeFile(hugePath, bigBlob, "utf8");
+    // The reader checks the file size before reading the contents.
+    await writeFile(hugePath, "x");
+    await truncate(hugePath, 8 * 1024 * 1024 + 1);
 
     const visible = "...output truncated...\n\nFull output saved to: " + hugePath;
     const output: FakeToolOutput = {

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getArtifact, listArtifactMetadata, listArtifacts, runWrappedCommand } from "../../src/index.js";
 import { WRAP_COMPACTION_FOOTER_PREFIX } from "../../src/core/compaction-metadata.js";
-import { countTextChars } from "../../src/core/text.js";
+import { countTextChars, stripAnsi } from "../../src/core/text.js";
 
 const tempDirs: string[] = [];
 
@@ -21,6 +21,22 @@ afterEach(async () => {
 });
 
 describe("runWrappedCommand", () => {
+  it.skipIf(process.platform === "win32")("keeps exact captured output when a signal closes the child without an exit code", async () => {
+    const storeDir = await createTempDir();
+    const chatter = Array.from({ length: 80 }, (_, index) => "long non-diagnostic build progress " + index + "\n").join("");
+    const output = chatter + "fatal error: middle compiler failure\n" + chatter;
+    const script = "process.stdout.write(" + JSON.stringify(output) + ", () => process.kill(process.pid, 'SIGTERM'))";
+    const wrapped = await runWrappedCommand([process.execPath, "-e", script], {
+      includeCompactionNotice: true, store: true, recordStats: true, storeDir,
+    });
+    expect(wrapped.exitCode).toBe(1);
+    expect(wrapped.result.inlineText === output).toBe(true);
+    expect(wrapped).toHaveProperty("signal", "SIGTERM");
+    expect(wrapped.result.stats.ratio).toBe(1);
+    expect((await getArtifact(wrapped.result.rawRef!.id, storeDir))?.metadata).not.toHaveProperty("exitCode");
+    expect((await listArtifactMetadata(storeDir))[0]?.metadata).not.toHaveProperty("exitCode");
+  });
+
   it("exposes an incomplete capture in results and persisted metadata", async () => {
     const storeDir = await createTempDir();
     const output = Array.from({ length: 500 }, (_, index) => `line ${index} ${"x".repeat(100)}`).join("\n");
@@ -92,6 +108,28 @@ describe("runWrappedCommand", () => {
     } finally {
       write.mockRestore();
     }
+  });
+
+  it("keeps unchanged stderr bytes and statistics when a machine-readable Git command fails", async () => {
+    const storeDir = await createTempDir();
+    const wrapped = await runWrappedCommand([
+      "git", "-C", join(storeDir, "missing"), "ls-files", "-z",
+    ], { includeCompactionNotice: true, storeDir, recordStats: true });
+    expect(wrapped.exitCode).not.toBe(0);
+    expect(wrapped.stdout).toBe("");
+    expect(wrapped.stderr.length).toBeGreaterThan(0);
+    expect(wrapped.result.inlineText).toBe(wrapped.stderr);
+    expect(wrapped.result.stats.ratio).toBe(1);
+    const [entry] = await listArtifactMetadata(storeDir);
+    expect(entry?.metadata.reducedChars).toBe(countTextChars(stripAnsi(wrapped.stderr)));
+  });
+
+  it("preserves an unterminated stderr message when it needs no reduction", async () => {
+    const wrapped = await runWrappedCommand([
+      process.execPath, "-e", "process.stderr.write('status')",
+    ], { includeCompactionNotice: true, recordStats: false });
+    expect(wrapped.result.inlineText).toBe("status");
+    expect(wrapped.result.stats.ratio).toBe(1);
   });
 
   it("measures both separately emitted failure streams when the combined capture is capped", async () => {

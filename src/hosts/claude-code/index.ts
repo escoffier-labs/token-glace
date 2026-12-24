@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { compactBashResult } from "../../core/integrations/compact-bash-result.js";
 import { buildTokenjuiceHookCommand } from "../shared/host-command.js";
 import { parseShellWords, posixShellQuote } from "../shared/hook-command.js";
-import { inspectTokenjuiceHookCommand } from "../shared/hook-command-doctor.js";
+import { hasHomebrewTokenjuicePin, inspectInstalledHookCommand } from "../shared/hook-command-doctor.js";
 import { pruneHookGroups, readJsonHooksConfig, sanitizeHooksSettings } from "../shared/hooks-json-file.js";
 import { parseSettingsJson, readSettingsFile, writeSettingsFile } from "../shared/settings-file.js";
 import {
@@ -259,7 +259,10 @@ export async function installClaudeCodeHook(
   retained.push(createTokenjuiceClaudeCodeHook(command, mode));
   config.hooks[event] = retained;
 
-  const backupPath = await writeSettingsFile(settings, `${JSON.stringify(config, null, 2)}\n`, "replace");
+  const desired = `${JSON.stringify(config, null, 2)}\n`;
+  const backupPath = settings.data?.equals(Buffer.from(desired))
+    ? undefined
+    : await writeSettingsFile(settings, desired, "preserve");
 
   return {
     settingsPath,
@@ -387,12 +390,15 @@ export async function doctorClaudeCodeHook(
       continue;
     }
 
-    const inspection = await inspectTokenjuiceHookCommand({ command });
+    const inspection = await inspectInstalledHookCommand(command, "Claude Code");
     for (const path of inspection.checkedPaths) {
       checkedPathSet.add(path);
     }
-    for (const path of [...inspection.missingPaths, ...inspection.nonExecutablePaths]) {
+    for (const path of inspection.missingPaths) {
       missingPathSet.add(path);
+    }
+    for (const issue of inspection.issues) {
+      addIssue(issue);
     }
 
     if (hook.timeout !== TOKENJUICE_CLAUDE_CODE_HOOK_TIMEOUT_SECONDS) {
@@ -401,7 +407,7 @@ export async function doctorClaudeCodeHook(
       );
     }
     if (command !== expectedCommands[hookEvent]) {
-      if (command.includes("/Cellar/")) {
+      if (hasHomebrewTokenjuicePin(command)) {
         addIssue("configured Claude Code hook is pinned to a versioned Homebrew Cellar path");
       } else {
         addIssue("configured Claude Code hook command does not match the current recommended command");

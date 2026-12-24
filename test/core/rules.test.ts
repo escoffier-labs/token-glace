@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { reduceExecutionWithRules } from "../../src/core/reduce.js";
+
 import {
   clearFixtureCache,
   clearRuleCache,
@@ -45,10 +47,14 @@ describe("rules", () => {
       "archive/tar",
       "archive/unzip",
       "archive/zip",
+      "build/cargo",
+      "build/cargo-tree",
       "build/cmake",
+      "build/deno-check",
       "build/dotnet",
       "build/esbuild",
       "build/go-build",
+      "build/go-list",
       "build/gradle",
       "build/maven",
       "build/msbuild",
@@ -82,11 +88,28 @@ describe("rules", () => {
       "devops/pulumi",
       "devops/terraform",
       "devops/terragrunt",
+      "filesystem/eza",
       "filesystem/fd",
       "filesystem/find",
+      "filesystem/git-lfs-ls-files",
       "filesystem/git-ls-files",
       "filesystem/ls",
       "filesystem/rg-files",
+      "filesystem/tokei",
+      "filesystem/tree",
+      "formal/apalache",
+      "formal/lake-build",
+      "formal/lake-lint",
+      "formal/lake-test",
+      "formal/lean",
+      "formal/leanchecker",
+      "formal/pluscal",
+      "formal/quint-check",
+      "formal/quint-run",
+      "formal/quint-test",
+      "formal/sany",
+      "formal/tlapm",
+      "formal/tlc",
       "generic/help",
       "git/branch",
       "git/diff",
@@ -105,8 +128,15 @@ describe("rules", () => {
       "install/yarn-install",
       "lint/biome",
       "lint/eslint",
+      "lint/golangci-lint",
+      "lint/knip",
+      "lint/mypy",
+      "lint/oxfmt",
       "lint/oxlint",
       "lint/prettier-check",
+      "lint/pyright",
+      "lint/ruff",
+      "lint/ty",
       "media/ffmpeg",
       "media/mediainfo",
       "network/curl",
@@ -130,6 +160,7 @@ describe("rules", () => {
       "package/dnf-install",
       "package/fnm",
       "package/npm-ls",
+      "package/uv-tree",
       "package/yum-install",
       "search/git-grep",
       "search/grep",
@@ -156,7 +187,9 @@ describe("rules", () => {
       "task/ruby",
       "task/uv",
       "tests/bun-test",
+      "tests/cargo-nextest-list",
       "tests/cargo-test",
+      "tests/deno-test",
       "tests/go-test",
       "tests/jest",
       "tests/mocha",
@@ -182,11 +215,6 @@ describe("rules", () => {
       throw new Error(summarizeFailures(failed));
     }
     expect(failed).toEqual([]);
-  });
-
-  it("loads builtin fixtures successfully", async () => {
-    const fixtures = await loadBuiltinFixtures();
-    expect(fixtures).toHaveLength(136);
   });
 
   it("keeps builtin fixture inventory aligned with builtin rules", async () => {
@@ -217,6 +245,154 @@ describe("rules", () => {
       throw new Error(summarizeFailures(failed));
     }
     expect(failed).toEqual([]);
+  });
+
+  it("leaves flagged, unsuccessful, partial and diagnostic results byte-for-byte intact", async () => {
+    const dir = await createTempDir();
+    const rule = {
+      id: "test/check",
+      family: "check",
+      match: { argv0: ["checker"] },
+      passthrough: { unlessSuccessful: true, unlessOutputMatches: "^ok$", flags: ["--format"], outputPatterns: ["^Error:"] },
+      filters: { skipPatterns: ["^progress"] },
+    };
+    await writeFile(join(dir, "check.json"), JSON.stringify(rule));
+    const rules = await loadRules({ includeUser: false, projectRulesDir: dir });
+    const output = "progress\r\n".repeat(80) + "ok\r\n";
+    const input = { toolName: "exec", command: "checker", exitCode: 0, combinedText: output };
+    const options = { maxInlineChars: 40 };
+    for (const patch of [
+      { combinedText: "progress\r\n".repeat(80) },
+      { combinedText: "progress\r\n".repeat(80) + "almost ok\r\n" },
+      { command: "checker --format json" },
+      { command: "cd src && checker --format=json" },
+      { exitCode: 7 },
+      { partial: true },
+      { metadata: { tokenjuiceCaptureTruncated: true }, combinedText: output + "[tokenjuice: output truncated]\n" },
+      { combinedText: output + "\x1b[31mError: failed\x1b[0m\r\n" + output },
+    ]) {
+      const example = { ...input, ...patch };
+      const result = await reduceExecutionWithRules(example, rules, options);
+      expect(result.classification.matchedReducer).toBe(rule.id);
+      expect(result.inlineText).toBe(example.combinedText);
+      expect(result.compaction).toEqual({ authoritative: false, kinds: [] });
+      expect(result.stats.ratio).toBe(1);
+    }
+    const missingStatus = { toolName: "exec", command: "checker", combinedText: output };
+    expect((await reduceExecutionWithRules(missingStatus, rules, options)).inlineText).toBe(output);
+    const success = { ...input, command: "checker --formatter" };
+    expect((await reduceExecutionWithRules(success, rules, options)).inlineText).toBe("ok");
+    const colored = { ...input, combinedText: output.replace("ok", "\u001b[32mok\u001b[0m") };
+    expect((await reduceExecutionWithRules(colored, rules, options)).inlineText).toBe("\u001b[32mok\u001b[0m");
+  });
+
+  it("requires whole recognized lines before filtering a successful log", async () => {
+    const dir = await createTempDir();
+    await writeFile(join(dir, "check.json"), JSON.stringify({
+      id: "test/check",
+      family: "check",
+      match: { argv0: ["checker"] },
+      passthrough: { unlessEveryLineMatches: ["progress \\d+", "ok|done"] },
+      transforms: { stripAnsi: true, trimEmptyEdges: true },
+      filters: { skipPatterns: ["^progress"] },
+    }));
+    const rules = await loadRules({ includeUser: false, projectRulesDir: dir });
+    const progress = "\x1b[32mprogress 1\x1b[0m  \r\n".repeat(40);
+    for (const [middle, expected] of [
+      ["", "ok"], ["  ", "ok"], ["ok", "ok\nok"], ["done", "done\nok"],
+      ["not done", null], ["ok?", null], ["progress 2: generated files", null],
+    ] as const) {
+      const combinedText = progress + middle + "\r\n" + progress + "ok\r\n";
+      const input = { toolName: "exec", command: "checker", exitCode: 0, combinedText };
+      const result = await reduceExecutionWithRules(input, rules, { maxInlineChars: 40 });
+      expect(result.inlineText).toBe(expected ?? combinedText);
+    }
+  });
+
+  it("keeps the job count when Lake setup messages exceed the inline limit", async () => {
+    const rules = await loadBuiltinRules();
+    const count = "Build completed successfully (4 jobs).";
+    const notice = "info: toolchain not updated; already up-to-date";
+    const combinedText = [notice, "✔ [3/4] Built Main (503ms)", count, ""].join("\r\n");
+    const input = { toolName: "exec", command: "lake build", exitCode: 0, combinedText };
+    const compact = await reduceExecutionWithRules(input, rules, { maxInlineChars: count.length });
+    expect(compact.inlineText).toBe(count);
+    expect(compact.compaction?.kinds).toEqual(["rule-line-filter"]);
+    const tooSmall = await reduceExecutionWithRules(input, rules, { maxInlineChars: count.length - 1 });
+    expect(tooSmall.inlineText).toBe(combinedText);
+    expect(tooSmall.compaction?.kinds).toEqual([]);
+    expect(tooSmall.stats.ratio).toBe(1);
+    const normal = await reduceExecutionWithRules(input, rules);
+    expect(normal.inlineText).toBe(`${notice}\n${count}`);
+  });
+
+  it("retains all priority lines before head and tail selection, or the entire result", async () => {
+    const dir = await createTempDir();
+    await writeFile(join(dir, "check.json"), JSON.stringify({
+      id: "test/priority",
+      family: "check",
+      match: { argv0: ["checker"] },
+      filters: { skipPatterns: ["^out: hidden"], keepOnOverflow: ["^ *out:"] },
+      summarize: { head: 1, tail: 1 },
+    }));
+    const rules = await loadRules({ includeUser: false, projectRulesDir: dir });
+    const run = (combinedText: string, maxInlineChars: number, exitCode = 0, noOmit = false) =>
+      reduceExecutionWithRules({ toolName: "exec", command: "checker", exitCode, combinedText }, rules, { maxInlineChars, noOmit });
+
+    const details = "  out: 👋\nout: b\nout: b";
+    const output = "start\nout: hidden\n" + details + "\nend\n";
+    expect((await run(output, 500)).inlineText).toBe(details);
+    expect((await run(output, [...details].length)).inlineText).toBe(details);
+    expect((await run(output, [...details].length - 1)).inlineText).toBe(output);
+    expect((await run(output, 500, 1)).inlineText).toContain("exit 1");
+    expect((await run(output, 4, 0, true)).inlineText).toContain("out: hidden");
+    const noVerdict = "start\r\nno result\r\nend\r\n";
+    expect((await run(noVerdict, 8)).inlineText).toBe(noVerdict);
+  });
+
+  it("keeps search context when the full result fits the inline limit", async () => {
+    const dir = await createTempDir();
+    await writeFile(join(dir, "search.json"), JSON.stringify({
+      id: "test/search-overflow",
+      family: "search",
+      match: { argv0: ["search-case"] },
+      filters: { keepOnOverflow: ["^hit:"] },
+    }));
+    const rules = await loadRules({ includeUser: false, projectRulesDir: dir });
+    const combinedText = "context\nhit: entry\nfooter";
+    const input = { toolName: "exec", command: "search-case", exitCode: 0, combinedText };
+    const run = (maxInlineChars: number) =>
+      reduceExecutionWithRules(input, rules, { maxInlineChars, recordStats: false });
+
+    expect((await run(combinedText.length)).inlineText).toBe(combinedText);
+    expect((await run("hit: entry".length)).inlineText).toBe("hit: entry");
+  });
+
+  it("rejects malformed overflow filters", async () => {
+    const dir = await createTempDir();
+    const invalid = [[], [""], ["["], [1], "verdict", null];
+    await Promise.all(invalid.map((keepOnOverflow, index) =>
+      writeFile(join(dir, `${index}.json`), JSON.stringify({
+        id: `bad/${index}`, family: "test", match: {}, filters: { keepOnOverflow },
+      })),
+    ));
+    const results = await verifyRules({ includeUser: false, projectRulesDir: dir });
+    expect(results.filter(({ source, ok }) => source === "project" && !ok)).toHaveLength(invalid.length);
+  });
+
+  it("rejects malformed passthrough conditions before use", async () => {
+    const dir = await createTempDir();
+    const conditions = [null, {}, { flags: [] }, { flags: [""] }, { unlessSuccessful: "yes" },
+      { unlessOutputMatches: "" }, { unlessOutputMatches: 1 }, { unlessOutputMatches: "[" },
+      { unlessEveryLineMatches: ["ok)|(?:done"] },
+      { unlessEveryLineMatches: [] }, { unlessEveryLineMatches: "ok" }, { unlessEveryLineMatches: ["["] },
+      { flag: ["--json"] }, { outputPatterns: [7] }, { outputPatterns: ["["] }];
+    await Promise.all(conditions.map((passthrough, index) =>
+      writeFile(join(dir, `${index}.json`), JSON.stringify({ id: `bad/${index}`, family: "test", match: {}, passthrough })),
+    ));
+    const results = await verifyRules({ includeUser: false, projectRulesDir: dir });
+    const rejected = results.filter(({ source, ok }) => source === "project" && !ok);
+    expect(rejected).toHaveLength(conditions.length);
   });
 
   it("lets a project rule override a builtin by id", async () => {
